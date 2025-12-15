@@ -1,0 +1,167 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+
+{% block content %}
+<div class="dashboard">
+    <h1>🚌 GoldenBus Analytics Dashboard</h1>
+    
+    <!-- Statistics Grid -->
+    <div class="stats-grid">
+        <div class="stat-card">
+            <h3>Total Revenue</h3>
+            <p class="stat-number">ETB {{ total_revenue|floatformat:2 }}</p>
+            <small>All time revenue</small>
+        </div>
+        <div class="stat-card">
+            <h3>Total Tickets</h3>
+            <p class="stat-number">{{ total_tickets }}</p>
+            <small>Bookings made</small>
+        </div>
+        <div class="stat-card">
+            <h3>Total Schedules</h3>
+            <p class="stat-number">{{ total_schedules }}</p>
+            <small>Bus schedules</small>
+        </div>
+        <div class="stat-card">
+            <h3>Active Schedules</h3>
+            <p class="stat-number">{{ active_schedules }}</p>
+            <small>Upcoming journeys</small>
+        </div>
+    </div>
+
+    <!-- Charts and Activities Grid -->
+    <div class="charts-grid">
+        <!-- Revenue Chart Area -->
+        <div class="chart-container">
+            <h3>📈 Revenue Overview (Last 6 Months)</h3>
+            <div id="revenueChart" style="height: 300px;">
+                <!-- Chart will be populated by JavaScript -->
+                <table class="route-revenue-table">
+                    <thead>
+                        <tr>
+                            <th>Month</th>
+                            <th>Revenue</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for month_data in monthly_revenue %}
+                        <tr>
+                            <td>{{ month_data.month }}</td>
+                            <td>ETB {{ month_data.total|floatformat:2 }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="2">No revenue data available</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Quick Stats -->
+        <div class="chart-container">
+            <h3>📊 Quick Stats</h3>
+            <div style="display: grid; gap: 15px;">
+                <div style="background: #f8f9fa; padding: 15px; border-radius: 5px;">
+                    <strong>Today's Bookings</strong>
+                    <div style="font-size: 1.5em; color: var(--primary);">
+                        {{ recent_tickets|length }}
+                    </div>
+                </div>
+                <div style="background: #f8f9fa; padding: 15px; border-radius: 5px;">
+                    <strong>Pending Feedback</strong>
+                    <div style="font-size: 1.5em; color: var(--warning);">
+                        {% with pending_feedback=recent_tickets %}{{ pending_feedback|length }}{% endwith %}
+                    </div>
+                </div>
+                <div style="background: #f8f9fa; padding: 15px; border-radius: 5px;">
+                    <strong>Active Routes</strong>
+                    <div style="font-size: 1.5em; color: var(--success);">
+                        {{ active_schedules }}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Activities -->
+    <div class="recent-activities">
+        <h3>🕒 Recent Activities</h3>
+        
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+            <!-- Recent Tickets -->
+            <div>
+                <h4>Recent Tickets</h4>
+                {% for ticket in recent_tickets %}
+                <div class="activity-item">
+                    <strong>Ticket #{{ ticket.id }}</strong><br>
+                    <small>
+                        {{ ticket.customer.username }} • 
+                        {{ ticket.schedule.route.departure }} → {{ ticket.schedule.route.destination }} •
+                        {{ ticket.booking_date|date:"M d, H:i" }}
+                    </small>
+                </div>
+                {% empty %}
+                <p>No recent tickets</p>
+                {% endfor %}
+            </div>
+
+            <!-- Recent Payments -->
+            <div>
+                <h4>Recent Payments</h4>
+                {% for payment in recent_payments %}
+                <div class="activity-item">
+                    <strong>ETB {{ payment.amount|floatformat:2 }}</strong><br>
+                    <small>
+                        Ticket #{{ payment.ticket.id }} • 
+                        {{ payment.payment_method }} •
+                        {{ payment.payment_date|date:"M d, H:i" }}
+                    </small>
+                </div>
+                {% empty %}
+                <p>No recent payments</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Actions -->
+    <div class="quick-actions">
+        <a href="{% url 'admin:core_schedule_add' %}" class="quick-action-btn">
+            ➕ Add New Schedule
+        </a>
+        <a href="{% url 'admin:revenue_report' %}" class="quick-action-btn">
+            💰 Revenue Report
+        </a>
+        <a href="{% url 'admin:core_ticket_changelist' %}" class="quick-action-btn">
+            🎫 Manage Tickets
+        </a>
+        <a href="{% url 'admin:core_feedback_changelist' %}" class="quick-action-btn">
+            💬 View Feedback
+        </a>
+        <a href="{% url 'admin:core_report_add' %}" class="quick-action-btn">
+            📊 Generate Report
+        </a>
+    </div>
+</div>
+
+<script>
+// Simple chart implementation using CSS
+document.addEventListener('DOMContentLoaded', function() {
+    // You can integrate with Chart.js or any other charting library here
+    console.log('Dashboard loaded');
+    
+    // Example: Add interactivity to stat cards
+    const statCards = document.querySelectorAll('.stat-card');
+    statCards.forEach(card => {
+        card.addEventListener('click', function() {
+            this.style.transform = 'scale(1.02)';
+            setTimeout(() => {
+                this.style.transform = 'scale(1)';
+            }, 150);
+        });
+    });
+});
+</script>
+{% endblock %}

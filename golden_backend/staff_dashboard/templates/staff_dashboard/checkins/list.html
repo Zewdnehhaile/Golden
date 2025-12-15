@@ -1,0 +1,190 @@
+{% extends 'staff_dashboard/base.html' %}
+{% load static %}
+{% block content %}
+<div class="mb-6">
+    <div class="flex justify-between items-center">
+        <h2 class="text-2xl font-bold text-yellow-700 flex items-center space-x-2">
+            <i class="fas fa-users mr-2"></i>
+            Checked-In Passengers
+        </h2>
+        <a href="{% url 'ticket_checkin' %}"
+            class="bg-yellow-600 hover:bg-yellow-700 text-white py-2 px-4 rounded-lg shadow transition flex items-center space-x-2">
+            <i class="fas fa-user-check"></i>
+            <span>Check-In Passenger</span>
+        </a>
+    </div>
+    <p class="text-gray-600 mt-2">View all passengers who have been checked in</p>
+</div>
+
+<!-- Statistics Cards -->
+<div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+    <div class="bg-white rounded-xl shadow-lg p-4 text-center border-l-4 border-blue-500">
+        <h3 class="text-lg font-semibold text-gray-700">Total Check-ins</h3>
+        <p class="text-3xl font-bold text-blue-600">{{ checkins.count }}</p>
+    </div>
+    <div class="bg-white rounded-xl shadow-lg p-4 text-center border-l-4 border-green-500">
+        <h3 class="text-lg font-semibold text-gray-700">Today's Check-ins</h3>
+        <p class="text-3xl font-bold text-green-600">
+            {{ today_checkins_count }}
+        </p>
+    </div>
+    <div class="bg-white rounded-xl shadow-lg p-4 text-center border-l-4 border-purple-500">
+        <h3 class="text-lg font-semibold text-gray-700">Active Staff</h3>
+        <p class="text-3xl font-bold text-purple-600">
+            {{ distinct_staff_count }}
+        </p>
+    </div>
+</div>
+
+<div class="bg-white rounded-xl shadow-md overflow-hidden">
+    {% if checkins %}
+    <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-gray-200">
+            <thead class="bg-yellow-100">
+                <tr>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">
+                        <i class="fas fa-hashtag mr-1"></i>Check-In ID
+                    </th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">
+                        <i class="fas fa-ticket-alt mr-1"></i>Ticket
+                    </th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">
+                        <i class="fas fa-user mr-1"></i>Customer
+                    </th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">
+                        <i class="fas fa-chair mr-1"></i>Seat
+                    </th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">
+                        <i class="fas fa-route mr-1"></i>Schedule
+                    </th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">
+                        <i class="fas fa-user-tie mr-1"></i>Staff
+                    </th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">
+                        <i class="fas fa-clock mr-1"></i>Check-In Time
+                    </th>
+                </tr>
+            </thead>
+            <tbody class="bg-white divide-y divide-gray-200">
+                {% for checkin in checkins %}
+                <tr class="hover:bg-yellow-50 transition">
+                    <td class="py-3 px-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                        #{{ checkin.id }}
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap text-sm">
+                        <span class="font-semibold text-blue-600">#{{ checkin.ticket.id }}</span>
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap text-sm text-gray-700">
+                        <div class="font-semibold">{{ checkin.ticket.customer.get_full_name|default:checkin.ticket.customer.username }}</div>
+                        <div class="text-xs text-gray-500">{{ checkin.ticket.customer.email }}</div>
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap text-sm">
+                        <span
+                            class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                            <i class="fas fa-chair mr-1"></i>
+                            {{ checkin.ticket.seat_number }}
+                        </span>
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap text-sm text-gray-700">
+                        <div class="font-semibold">{{ checkin.ticket.schedule.route.departure }} → {{ checkin.ticket.schedule.route.destination }}</div>
+                        <div class="text-xs text-gray-500">
+                            {{ checkin.ticket.schedule.departure_time|date:"M j, g:i A" }}
+                        </div>
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap text-sm text-gray-700">
+                        <div class="font-semibold">{{ checkin.staff.get_full_name|default:checkin.staff.username }}</div>
+                        <div class="text-xs text-gray-500">Staff</div>
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap text-sm text-gray-700">
+                        <div class="font-semibold">{{ checkin.checkin_time|date:"M j, Y" }}</div>
+                        <div class="text-xs text-gray-500">{{ checkin.checkin_time|date:"g:i A" }}</div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Pagination or Summary -->
+    <div class="bg-gray-50 px-4 py-3 border-t border-gray-200">
+        <div class="flex justify-between items-center">
+            <p class="text-sm text-gray-700">
+                Showing <span class="font-semibold">{{ checkins.count }}</span> check-in{{ checkins.count|pluralize }}
+            </p>
+            <div class="text-sm text-gray-500">
+                Last updated: {% now "M j, g:i A" %}
+            </div>
+        </div>
+    </div>
+
+    {% else %}
+    <!-- Empty State -->
+    <div class="text-center py-12">
+        <div class="text-gray-400 text-6xl mb-4">
+            <i class="fas fa-users-slash"></i>
+        </div>
+        <h3 class="text-xl font-semibold text-gray-600 mb-2">No Check-ins Yet</h3>
+        <p class="text-gray-500 mb-6">No passengers have been checked in yet.</p>
+        <a href="{% url 'ticket_checkin' %}"
+            class="inline-flex items-center bg-yellow-600 hover:bg-yellow-700 text-white py-2 px-4 rounded-lg transition">
+            <i class="fas fa-user-check mr-2"></i>
+            Check In First Passenger
+        </a>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Quick Stats -->
+<div class="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+    <!-- Recent Activity -->
+    <div class="bg-white rounded-xl shadow-lg p-6">
+        <h3 class="text-lg font-semibold text-yellow-700 mb-4 flex items-center">
+            <i class="fas fa-chart-line mr-2"></i>
+            Recent Activity
+        </h3>
+        {% if checkins %}
+        <div class="space-y-3">
+            {% for checkin in checkins|slice:":3" %}
+            <div class="flex items-center space-x-3 p-3 bg-gray-50 rounded-lg">
+                <div class="text-green-500">
+                    <i class="fas fa-user-check"></i>
+                </div>
+                <div class="flex-1">
+                    <p class="text-sm font-medium text-gray-800">
+                        {{ checkin.ticket.customer.get_full_name|default:checkin.ticket.customer.username }}
+                    </p>
+                    <p class="text-xs text-gray-500">
+                        Checked in {{ checkin.checkin_time|timesince }} ago
+                    </p>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="text-gray-500 text-center py-4">No recent activity</p>
+        {% endif %}
+    </div>
+
+    <!-- Help Card -->
+    <div class="bg-blue-50 rounded-xl shadow-lg p-6 border border-blue-200">
+        <h3 class="text-lg font-semibold text-blue-800 mb-4 flex items-center">
+            <i class="fas fa-question-circle mr-2"></i>
+            Check-in Help
+        </h3>
+        <ul class="text-sm text-blue-700 space-y-2">
+            <li class="flex items-start">
+                <i class="fas fa-check-circle mr-2 mt-1 text-green-500"></i>
+                <span>Verify ticket ID before checking in</span>
+            </li>
+            <li class="flex items-start">
+                <i class="fas fa-check-circle mr-2 mt-1 text-green-500"></i>
+                <span>Check seat number matches boarding pass</span>
+            </li>
+            <li class="flex items-start">
+                <i class="fas fa-check-circle mr-2 mt-1 text-green-500"></i>
+                <span>Confirm passenger identity when needed</span>
+            </li>
+        </ul>
+    </div>
+</div>
+{% endblock %}

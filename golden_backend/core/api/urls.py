@@ -1,0 +1,40 @@
+from django.urls import path
+from .views import customer_register, customer_login, schedule_detail, occupied_seats, create_booking
+from . import views
+from .views import get_user_bookings
+urlpatterns = [
+    # Customer authentication
+    path('customer_register/', views.customer_register, name='customer_register'),
+    path('customer_login/', views.customer_login, name='customer_login'),
+    path('send_otp/', views.send_otp, name='send_otp'),
+    path('reset_password/', views.reset_password, name='reset_password'),
+    path('update_name/', views.update_name, name='update_name'),
+    
+    # API endpoints for frontend
+    path('schedules/', views.schedule_list, name='api_schedule_list'),
+    path('schedules/<int:pk>/', views.schedule_detail, name='api_schedule_detail'),
+    path('schedules/<int:schedule_id>/occupied-seats/', views.occupied_seats, name='occupied_seats'),
+    path('schedules/<int:schedule_id>/seats/', views.schedule_seats, name='schedule_seats'),
+    path('bookings/', views.create_booking, name='create_booking'),
+    path('schedules/<int:schedule_id>/user-ticket-count/', views.get_user_ticket_count, name='user_ticket_count'),
+    # Stripe-related endpoints
+    path('test-stripe/', views.test_stripe_config, name='test_stripe'),
+    path('create-merchant/', views.create_merchant_account, name='create_merchant'),  
+    path('create-payment-intent/', views.create_payment_intent, name='create_payment_intent'),
+    path('create-booking-payment/', views.create_booking_payment, name='create_booking_payment'),
+    path('confirm-payment/', views.confirm_payment, name='confirm_payment'),
+    
+    # Booking availability check
+    path('check-booking-availability/', views.check_booking_availability, name='check_booking_availability'),
+    path('my-bookings/', views.get_user_bookings, name='get_user_bookings'),
+    
+    # PDF download endpoints
+    path('download/ticket/<int:ticket_id>/', views.download_ticket_pdf, name='download_ticket_pdf'),
+    path('download/booking/<int:schedule_id>/', views.download_booking_pdf, name='download_booking_pdf'),
+    
+    # Refund endpoints
+    path('request-refund/', views.request_refund, name='request_refund'),
+    path('tickets/<int:ticket_id>/refund-options/', views.get_refund_options, name='get_refund_options'),
+     path('cancel-booking/<int:booking_id>/', views.cancel_booking, name='cancel_booking'),
+    path('test-api/', views.test_api, name='test_api'),
+]

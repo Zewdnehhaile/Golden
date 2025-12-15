@@ -1,0 +1,885 @@
+{% extends 'staff_dashboard/base.html' %}
+{% load static %}
+{% load schedule_filters %}
+
+{% block content %}
+<div class="mb-6">
+    <div class="flex justify-between items-center">
+        <h2 class="text-2xl font-bold text-yellow-700 flex items-center space-x-2">
+            <i class="fas fa-calendar-alt mr-2"></i>
+            Bus Schedule Management
+        </h2>
+        <div class="flex space-x-3">
+            <!-- Dark Mode Toggle -->
+            <button id="darkModeToggle" class="p-2 rounded-lg bg-gray-200 text-gray-700 hover:bg-gray-300 transition">
+                <i class="fas fa-moon"></i>
+            </button>
+            
+            <!-- Bulk Publish Button -->
+            <button onclick="publishNext7Days()" 
+                    class="bg-green-600 hover:bg-green-700 text-white py-2 px-4 rounded-lg shadow transition flex items-center space-x-2">
+                <i class="fas fa-bullhorn mr-2"></i>
+                <span>Publish All for Next 7 Days</span>
+            </button>
+            
+            <a href="{% url 'schedule_add' %}" class="bg-yellow-600 hover:bg-yellow-700 text-white py-2 px-4 rounded-lg shadow transition flex items-center space-x-2">
+                <i class="fas fa-plus-circle mr-2"></i>
+                <span>Add New Schedule</span>
+            </a>
+        </div>
+    </div>
+    
+    <!-- Search and Filter Section -->
+    <div class="bg-white rounded-lg shadow-md p-4 mt-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Left side: Date Filter -->
+            <div>
+                <div class="flex items-center space-x-4">
+                    <label class="text-sm font-medium text-gray-700">Filter by Date:</label>
+                    <input type="date" id="dateFilter" class="border border-gray-300 rounded px-3 py-1">
+                    <button onclick="filterSchedules()" class="bg-yellow-500 hover:bg-yellow-600 text-white px-3 py-1 rounded text-sm">
+                        Filter
+                    </button>
+                    <button onclick="clearFilter()" class="bg-gray-500 hover:bg-gray-600 text-white px-3 py-1 rounded text-sm">
+                        Clear
+                    </button>
+                </div>
+                
+                <!-- Ethiopian Date Info -->
+                <div class="mt-3 p-3 bg-green-50 rounded-lg border border-green-200">
+                    <p class="text-sm text-green-700">
+                        <i class="fas fa-calendar-day mr-2"></i>
+                        <strong>Current Ethiopian Date:</strong>
+                        <span id="currentEthiopianDate" class="font-semibold">{{ ethiopian_date|default:"Meskerem 22, 2018" }}</span>
+                    </p>
+                </div>
+            </div>
+            
+            <!-- Right side: Bus Search -->
+            <div>
+                <div class="flex items-center space-x-4">
+                    <label class="text-sm font-medium text-gray-700">Search Bus:</label>
+                    <div class="relative flex-1">
+                        <input type="text" 
+                               id="busSearch" 
+                               placeholder="Search by plate number, bus type, or route..." 
+                               class="w-full border border-gray-300 rounded px-3 py-2 pl-10">
+                        <i class="fas fa-search absolute left-3 top-3 text-gray-400"></i>
+                    </div>
+                    <button onclick="searchBus()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm">
+                        Search
+                    </button>
+                    <button onclick="clearSearch()" class="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded text-sm">
+                        Clear
+                    </button>
+                </div>
+                
+                <!-- Additional Filters -->
+                <div class="mt-3 flex flex-wrap gap-2">
+                    <button onclick="filterByStatus('published')" 
+                            class="px-3 py-1 text-xs bg-green-100 text-green-800 rounded-full hover:bg-green-200">
+                        <i class="fas fa-eye mr-1"></i>Published
+                    </button>
+                    <button onclick="filterByStatus('unpublished')" 
+                            class="px-3 py-1 text-xs bg-yellow-100 text-yellow-800 rounded-full hover:bg-yellow-200">
+                        <i class="fas fa-eye-slash mr-1"></i>Not Published
+                    </button>
+                    <button onclick="filterByStatus('upcoming')" 
+                            class="px-3 py-1 text-xs bg-blue-100 text-blue-800 rounded-full hover:bg-blue-200">
+                        <i class="fas fa-clock mr-1"></i>Upcoming
+                    </button>
+                    <button onclick="filterByStatus('completed')" 
+                            class="px-3 py-1 text-xs bg-gray-100 text-gray-800 rounded-full hover:bg-gray-200">
+                        <i class="fas fa-check-circle mr-1"></i>Completed
+                    </button>
+                    <button onclick="showOnlyConflicts()" 
+                            class="px-3 py-1 text-xs bg-red-100 text-red-800 rounded-full hover:bg-red-200">
+                        <i class="fas fa-exclamation-triangle mr-1"></i>Conflicts
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Check for bus conflicts warning -->
+{% with conflict_schedules=schedules|filter_has_conflicts %}
+{% if conflict_schedules %}
+<div id="conflictWarning" class="mb-6 bg-red-50 border border-red-200 rounded-lg p-4">
+    <div class="flex items-center">
+        <i class="fas fa-exclamation-triangle text-red-600 text-2xl mr-3 animate-pulse"></i>
+        <div class="flex-1">
+            <h3 class="font-bold text-red-800">⚠️ Bus Scheduling Conflicts Detected</h3>
+            <p class="text-red-700 text-sm mt-1">
+                <strong>{{ conflict_schedules|length }} schedule(s)</strong> have bus conflicts. 
+                This means the same bus is assigned to multiple schedules at overlapping times.
+            </p>
+            <div class="mt-2 flex flex-wrap gap-2">
+                {% for schedule in conflict_schedules|slice:":3" %}
+                <span class="inline-flex items-center px-2 py-1 bg-red-100 text-red-800 rounded text-xs">
+                    <i class="fas fa-bus mr-1"></i>
+                    {{ schedule.bus.plate_number }} (Schedule #{{ schedule.id }})
+                </span>
+                {% endfor %}
+                {% if conflict_schedules|length > 3 %}
+                <span class="inline-flex items-center px-2 py-1 bg-red-100 text-red-800 rounded text-xs">
+                    +{{ conflict_schedules|length|add:"-3" }} more
+                </span>
+                {% endif %}
+            </div>
+        </div>
+        <div class="ml-4 flex space-x-2">
+            <button onclick="showAllConflicts()" 
+                    class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm transition">
+                <i class="fas fa-list mr-2"></i>
+                View All
+            </button>
+            <button onclick="hideConflictWarning()" 
+                    class="px-4 py-2 bg-gray-500 hover:bg-gray-600 text-white rounded-lg text-sm transition">
+                <i class="fas fa-times mr-2"></i>
+                Dismiss
+            </button>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endwith %}
+
+<!-- Stats Summary -->
+<div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+    <div class="bg-white rounded-lg shadow p-4">
+        <div class="flex items-center">
+            <div class="p-2 bg-blue-100 rounded-lg">
+                <i class="fas fa-bus text-blue-600"></i>
+            </div>
+            <div class="ml-4">
+                <p class="text-sm text-gray-500">Total Schedules</p>
+                <p class="text-xl font-bold text-gray-800">{{ schedules.count }}</p>
+            </div>
+        </div>
+    </div>
+    
+    <div class="bg-white rounded-lg shadow p-4">
+        <div class="flex items-center">
+            <div class="p-2 bg-green-100 rounded-lg">
+                <i class="fas fa-eye text-green-600"></i>
+            </div>
+            <div class="ml-4">
+                <p class="text-sm text-gray-500">Published</p>
+                <p class="text-xl font-bold text-green-600">{{ published_count|default:0 }}</p>
+            </div>
+        </div>
+    </div>
+    
+    <div class="bg-white rounded-lg shadow p-4">
+        <div class="flex items-center">
+            <div class="p-2 bg-yellow-100 rounded-lg">
+                <i class="fas fa-clock text-yellow-600"></i>
+            </div>
+            <div class="ml-4">
+                <p class="text-sm text-gray-500">Upcoming</p>
+                <p class="text-xl font-bold text-yellow-600">{{ upcoming_count|default:0 }}</p>
+            </div>
+        </div>
+    </div>
+    
+    <div class="bg-white rounded-lg shadow p-4">
+        <div class="flex items-center">
+            <div class="p-2 bg-red-100 rounded-lg">
+                <i class="fas fa-exclamation-triangle text-red-600"></i>
+            </div>
+            <div class="ml-4">
+                <p class="text-sm text-gray-500">Bus Conflicts</p>
+                <p class="text-xl font-bold text-red-600">{{ schedules|filter_has_conflicts|length }}</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Main Table -->
+<div class="bg-white rounded-xl shadow-md overflow-hidden">
+    <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-gray-200">
+            <thead class="bg-yellow-100">
+                <tr>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">ID</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Bus Details</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Route</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Schedule</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Duration</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Price</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Seats</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Status</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Published</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Bus Status</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Actions</th>
+                </tr>
+            </thead>
+            <tbody class="bg-white divide-y divide-gray-200" id="scheduleTableBody">
+                {% for schedule in schedules %}
+                {% with conflicts=schedule|get_conflicting_schedules %}
+                <tr class="hover:bg-yellow-50 transition schedule-row {% if conflicts %}bg-red-50{% endif %}" 
+                    data-departure="{{ schedule.departure_time|date:'Y-m-d' }}"
+                    data-bus="{{ schedule.bus.plate_number|lower }} {{ schedule.bus.bus_type|lower }}"
+                    data-route="{{ schedule.route.departure|lower }} {{ schedule.route.destination|lower }}"
+                    data-status="{% if schedule.departure_time > now %}upcoming{% else %}completed{% endif %}"
+                    data-published="{{ schedule.is_published }}"
+                    data-has-conflict="{% if conflicts %}true{% else %}false{% endif %}"
+                    id="schedule-{{ schedule.id }}">
+                    
+                    <td class="py-3 px-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                        <span class="inline-flex items-center justify-center w-8 h-8 {% if conflicts %}bg-red-100 text-red-800{% else %}bg-yellow-100 text-yellow-800{% endif %} rounded-full">
+                            {{ schedule.id }}
+                        </span>
+                    </td>
+                    
+                    <td class="py-3 px-4 whitespace-nowrap">
+                        <div class="flex items-center">
+                            <div class="flex-shrink-0 h-10 w-10 {% if conflicts %}bg-red-100{% else %}bg-blue-100{% endif %} rounded-lg flex items-center justify-center">
+                                <i class="fas fa-bus {% if conflicts %}text-red-600{% else %}text-blue-600{% endif %}"></i>
+                            </div>
+                            <div class="ml-4">
+                                <div class="text-sm font-medium text-gray-900">{{ schedule.bus.plate_number }}</div>
+                                <div class="text-sm text-gray-500">{{ schedule.bus.bus_type }}</div>
+                            </div>
+                        </div>
+                    </td>
+                    
+                    <!-- Route Column -->
+                    <td class="py-3 px-4 whitespace-nowrap">
+                        <div class="text-sm font-medium text-gray-900">{{ schedule.route.departure }} → {{ schedule.route.destination }}</div>
+                        <div class="text-sm text-gray-500">{{ schedule.route.distance_km|default:0 }} km</div>
+                    </td>
+                    
+                    <!-- Schedule Column -->
+                    <td class="py-3 px-4 whitespace-nowrap">
+                        <div class="space-y-1">
+                            <div class="flex items-center space-x-2">
+                                <div class="w-2 h-2 bg-green-500 rounded-full"></div>
+                                <div class="text-sm">
+                                    <div class="font-semibold">{{ schedule.departure_time|date:"H:i" }}</div>
+                                    <div class="text-xs text-gray-500">{{ schedule.departure_time|date:"d M Y" }}</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <div class="w-2 h-2 bg-red-500 rounded-full"></div>
+                                <div class="text-sm">
+                                    <div class="font-semibold">{{ schedule.arrival_time|date:"H:i" }}</div>
+                                    <div class="text-xs text-gray-500">{{ schedule.arrival_time|date:"d M Y" }}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </td>
+                    
+                    <!-- Duration Column -->
+                    <td class="py-3 px-4 whitespace-nowrap text-sm text-gray-700">
+                        <div class="font-semibold">
+                            {% with duration=schedule.duration %}
+                                {% if duration %}
+                                    {{ duration }}
+                                {% else %}
+                                    {% with duration_hours=schedule.duration_hours duration_minutes=schedule.duration_minutes %}
+                                        {% if duration_hours or duration_minutes %}
+                                            {% if duration_hours %}{{ duration_hours }}h{% endif %}
+                                            {% if duration_minutes %} {{ duration_minutes }}m{% endif %}
+                                        {% else %}
+                                            {{ schedule.departure_time|timesince:schedule.arrival_time }}
+                                        {% endif %}
+                                    {% endwith %}
+                                {% endif %}
+                            {% endwith %}
+                        </div>
+                        <div class="text-xs text-gray-500">Direct</div>
+                    </td>
+                    
+                    <!-- Price Column -->
+                    <td class="py-3 px-4 whitespace-nowrap">
+                        <span class="inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold bg-green-100 text-green-800">
+                            <i class="fas fa-coins mr-1"></i>
+                            {{ schedule.price|default:0 }} ETB
+                        </span>
+                    </td>
+                    
+                    <!-- Seats Column -->
+                    <td class="py-3 px-4 whitespace-nowrap">
+                        <div class="flex items-center">
+                            {% if schedule.bus.capacity and schedule.bus.capacity > 0 %}
+                                {% widthratio schedule.available_seats|default:schedule.bus.capacity schedule.bus.capacity 100 as seat_percent %}
+                                <div class="w-24 bg-gray-200 rounded-full h-2">
+                                    <div class="h-2 rounded-full {% if schedule.available_seats > 10 %}bg-green-500{% elif schedule.available_seats > 0 %}bg-yellow-500{% else %}bg-red-500{% endif %}" 
+                                         style="width: {{ seat_percent }}%">
+                                    </div>
+                                </div>
+                            {% else %}
+                                <div class="w-24 bg-gray-200 rounded-full h-2">
+                                    <div class="h-2 rounded-full bg-gray-500" style="width: 0%"></div>
+                                </div>
+                            {% endif %}
+                            <span class="ml-3 text-sm font-semibold {% if schedule.available_seats > 10 %}text-green-600{% elif schedule.available_seats > 0 %}text-yellow-600{% else %}text-red-600{% endif %}">
+                                {{ schedule.available_seats|default:0 }}/{{ schedule.bus.capacity|default:0 }}
+                            </span>
+                        </div>
+                    </td>
+                    
+                    <!-- Status Column -->
+                    <td class="py-3 px-4 whitespace-nowrap">
+                        {% if schedule.departure_time > now %}
+                            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                                <i class="fas fa-clock mr-1"></i>
+                                Upcoming
+                            </span>
+                        {% else %}
+                            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800">
+                                <i class="fas fa-check-circle mr-1"></i>
+                                Completed
+                            </span>
+                        {% endif %}
+                    </td>
+                    
+                    <!-- Published Column -->
+                    <td class="py-3 px-4 whitespace-nowrap">
+                        {% if schedule.is_published %}
+                            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                                <i class="fas fa-check-circle mr-1"></i>
+                                Published
+                            </span>
+                        {% else %}
+                            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">
+                                <i class="fas fa-clock mr-1"></i>
+                                Not Published
+                            </span>
+                        {% endif %}
+                    </td>
+                    
+                    <!-- Bus Status Column -->
+                    <td class="py-3 px-4 whitespace-nowrap">
+                        {% if conflicts %}
+                        <div class="relative group">
+                            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800 cursor-help animate-pulse">
+                                <i class="fas fa-exclamation-triangle mr-1"></i>
+                                Conflict
+                            </span>
+                            <!-- Conflict Details Tooltip -->
+                            <div class="absolute z-10 hidden group-hover:block bg-red-600 text-white text-xs rounded-lg py-2 px-3 mt-1 w-64">
+                                <div class="font-bold mb-1">⚠️ Bus Scheduling Conflict</div>
+                                <p class="mb-2">This bus is double-booked during this time.</p>
+                                {% if conflicts %}
+                                <div class="border-t border-red-500 pt-2">
+                                    <strong>Conflicting with:</strong>
+                                    {% for conflict in conflicts|slice:":3" %}
+                                    <div class="mt-1 text-red-100">
+                                        • Schedule #{{ conflict.id }}: {{ conflict.departure_time|date:"H:i" }} - {{ conflict.arrival_time|date:"H:i" }}
+                                    </div>
+                                    {% endfor %}
+                                    {% if conflicts|length > 3 %}
+                                    <div class="mt-1 text-red-200 text-xs">
+                                        +{{ conflicts|length|add:"-3" }} more conflicts
+                                    </div>
+                                    {% endif %}
+                                </div>
+                                {% endif %}
+                                <div class="absolute top-0 left-1/2 transform -translate-x-1/2 -translate-y-1/2 rotate-45 w-2 h-2 bg-red-600"></div>
+                            </div>
+                        </div>
+                        {% else %}
+                        <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                            <i class="fas fa-check-circle mr-1"></i>
+                            Available
+                        </span>
+                        {% endif %}
+                    </td>
+                    
+                    <!-- Actions Column -->
+                    <td class="py-3 px-4 whitespace-nowrap text-sm font-medium space-x-2">
+                        <a href="{% url 'schedule_edit' schedule.id %}" 
+                           class="inline-flex items-center px-3 py-1 bg-blue-50 text-blue-700 rounded hover:bg-blue-100">
+                            <i class="fas fa-edit mr-1"></i>Edit
+                        </a>
+                        
+                        <a href="{% url 'schedule_delete' schedule.id %}" 
+                           class="inline-flex items-center px-3 py-1 bg-red-50 text-red-700 rounded hover:bg-red-100">
+                            <i class="fas fa-trash-alt mr-1"></i>Delete
+                        </a>
+                        
+                        <!-- Publish/Unpublish buttons -->
+                        {% if schedule.departure_time > now %}
+                            {% if schedule.is_published %}
+                                <button onclick="unpublishSchedule({{ schedule.id }})" 
+                                        class="inline-flex items-center px-3 py-1 bg-orange-50 text-orange-700 rounded hover:bg-orange-100">
+                                    <i class="fas fa-eye-slash mr-1"></i>Unpublish
+                                </button>
+                            {% else %}
+                                <button onclick="publishSchedule({{ schedule.id }})" 
+                                        class="inline-flex items-center px-3 py-1 bg-green-50 text-green-700 rounded hover:bg-green-100">
+                                    <i class="fas fa-eye mr-1"></i>Publish
+                                </button>
+                            {% endif %}
+                        {% endif %}
+                        
+                        {% if conflicts %}
+                        <button onclick="showConflictDetails({{ schedule.id }})" 
+                                class="inline-flex items-center px-3 py-1 bg-red-50 text-red-700 rounded hover:bg-red-100">
+                            <i class="fas fa-info-circle mr-1"></i>Details
+                        </button>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endwith %}
+                {% empty %}
+                <tr>
+                    <td colspan="11" class="py-8 px-4 text-center text-gray-500">
+                        <div class="flex flex-col items-center justify-center">
+                            <i class="fas fa-calendar-times text-4xl text-gray-300 mb-2"></i>
+                            <p class="text-lg font-medium">No bus schedules found.</p>
+                            <p class="text-sm text-gray-400 mt-1">Add your first schedule by clicking "Add New Schedule"</p>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- No Results Message (Initially hidden) -->
+<div id="noResultsDiv" class="hidden bg-white rounded-lg shadow-md p-8 text-center mt-4">
+    <div class="flex flex-col items-center">
+        <i class="fas fa-search text-4xl text-gray-300 mb-4"></i>
+        <h3 class="text-lg font-medium text-gray-700 mb-2">No schedules found</h3>
+        <p class="text-gray-500 mb-4">Try adjusting your search or filter criteria</p>
+        <button onclick="clearAllFilters()" 
+                class="px-4 py-2 bg-yellow-500 text-white rounded-lg hover:bg-yellow-600 transition">
+            Clear All Filters
+        </button>
+    </div>
+</div>
+
+<script>
+// Dark Mode Toggle
+document.addEventListener('DOMContentLoaded', function() {
+    const darkModeToggle = document.getElementById('darkModeToggle');
+    const darkModeIcon = darkModeToggle.querySelector('i');
+    
+    // Check for saved theme
+    const currentTheme = localStorage.getItem('theme');
+    
+    if (currentTheme === 'dark') {
+        document.documentElement.classList.add('dark');
+        darkModeIcon.classList.remove('fa-moon');
+        darkModeIcon.classList.add('fa-sun');
+    }
+    
+    darkModeToggle.addEventListener('click', function() {
+        document.documentElement.classList.toggle('dark');
+        
+        if (document.documentElement.classList.contains('dark')) {
+            localStorage.setItem('theme', 'dark');
+            darkModeIcon.classList.remove('fa-moon');
+            darkModeIcon.classList.add('fa-sun');
+        } else {
+            localStorage.setItem('theme', 'light');
+            darkModeIcon.classList.remove('fa-sun');
+            darkModeIcon.classList.add('fa-moon');
+        }
+    });
+    
+    // Initialize date filter with today's date
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('dateFilter').value = today;
+    
+    // Add event listener for Enter key in search
+    document.getElementById('busSearch').addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') {
+            searchBus();
+        }
+    });
+    
+    // Check for URL parameter to show conflicts
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('show') === 'conflicts') {
+        showOnlyConflicts();
+    }
+});
+
+// Search and Filter Functions
+function filterSchedules() {
+    const dateFilter = document.getElementById('dateFilter').value;
+    const rows = document.querySelectorAll('.schedule-row');
+    let visibleCount = 0;
+    
+    rows.forEach(row => {
+        const departureDate = row.getAttribute('data-departure');
+        if (dateFilter && departureDate !== dateFilter) {
+            row.style.display = 'none';
+        } else {
+            row.style.display = '';
+            visibleCount++;
+        }
+    });
+    
+    showNoResultsMessage(visibleCount === 0 && rows.length > 0);
+}
+
+function clearFilter() {
+    document.getElementById('dateFilter').value = '';
+    const rows = document.querySelectorAll('.schedule-row');
+    rows.forEach(row => row.style.display = '');
+    showNoResultsMessage(false);
+}
+
+function searchBus() {
+    const searchTerm = document.getElementById('busSearch').value.trim().toLowerCase();
+    const rows = document.querySelectorAll('.schedule-row');
+    let visibleCount = 0;
+    
+    rows.forEach(row => {
+        const busInfo = row.getAttribute('data-bus');
+        const routeInfo = row.getAttribute('data-route');
+        
+        if (searchTerm === '' || (busInfo && busInfo.includes(searchTerm)) || (routeInfo && routeInfo.includes(searchTerm))) {
+            row.style.display = '';
+            visibleCount++;
+        } else {
+            row.style.display = 'none';
+        }
+    });
+    
+    showNoResultsMessage(visibleCount === 0 && rows.length > 0);
+}
+
+function clearSearch() {
+    document.getElementById('busSearch').value = '';
+    const rows = document.querySelectorAll('.schedule-row');
+    rows.forEach(row => row.style.display = '');
+    showNoResultsMessage(false);
+}
+
+function filterByStatus(status) {
+    const rows = document.querySelectorAll('.schedule-row');
+    let visibleCount = 0;
+    
+    rows.forEach(row => {
+        const scheduleStatus = row.getAttribute('data-status');
+        const isPublished = row.getAttribute('data-published') === 'True';
+        
+        let shouldShow = false;
+        
+        switch(status) {
+            case 'published':
+                shouldShow = isPublished;
+                break;
+            case 'unpublished':
+                shouldShow = !isPublished;
+                break;
+            case 'upcoming':
+                shouldShow = scheduleStatus === 'upcoming';
+                break;
+            case 'completed':
+                shouldShow = scheduleStatus === 'completed';
+                break;
+        }
+        
+        if (shouldShow) {
+            row.style.display = '';
+            visibleCount++;
+        } else {
+            row.style.display = 'none';
+        }
+    });
+    
+    showNoResultsMessage(visibleCount === 0 && rows.length > 0);
+}
+
+function showOnlyConflicts() {
+    const rows = document.querySelectorAll('.schedule-row');
+    let visibleCount = 0;
+    
+    rows.forEach(row => {
+        const hasConflict = row.getAttribute('data-has-conflict') === 'true';
+        
+        if (hasConflict) {
+            row.style.display = '';
+            visibleCount++;
+            // Highlight the row
+            row.classList.add('bg-red-50');
+            row.classList.add('animate-pulse');
+        } else {
+            row.style.display = 'none';
+            row.classList.remove('bg-red-50');
+            row.classList.remove('animate-pulse');
+        }
+    });
+    
+    showNoResultsMessage(visibleCount === 0 && rows.length > 0);
+    
+    // Scroll to conflict warning if exists
+    const conflictWarning = document.getElementById('conflictWarning');
+    if (conflictWarning && visibleCount > 0) {
+        conflictWarning.scrollIntoView({ behavior: 'smooth' });
+    }
+}
+
+function showAllConflicts() {
+    // Show only conflict schedules
+    showOnlyConflicts();
+    
+    // Update URL without reloading
+    const url = new URL(window.location);
+    url.searchParams.set('show', 'conflicts');
+    window.history.pushState({}, '', url);
+}
+
+function hideConflictWarning() {
+    const conflictWarning = document.getElementById('conflictWarning');
+    if (conflictWarning) {
+        conflictWarning.style.display = 'none';
+    }
+}
+
+function showConflictDetails(scheduleId) {
+    const row = document.getElementById(`schedule-${scheduleId}`);
+    if (row) {
+        // Highlight the row
+        row.classList.add('bg-red-100');
+        row.classList.add('animate-pulse');
+        
+        // Scroll to the row
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        
+        // Remove highlight after 3 seconds
+        setTimeout(() => {
+            row.classList.remove('bg-red-100');
+            row.classList.remove('animate-pulse');
+        }, 3000);
+    }
+    
+    alert(`Detailed conflict information for Schedule #${scheduleId}\n\nYou can edit this schedule to resolve the conflict.`);
+}
+
+function showNoResultsMessage(show) {
+    const noResultsDiv = document.getElementById('noResultsDiv');
+    if (show) {
+        noResultsDiv.classList.remove('hidden');
+    } else {
+        noResultsDiv.classList.add('hidden');
+    }
+}
+
+function clearAllFilters() {
+    clearFilter();
+    clearSearch();
+    
+    // Show all rows including conflicts
+    const rows = document.querySelectorAll('.schedule-row');
+    rows.forEach(row => {
+        row.style.display = '';
+        row.classList.remove('bg-red-50');
+        row.classList.remove('animate-pulse');
+    });
+    
+    showNoResultsMessage(false);
+    alert('All filters cleared');
+}
+
+// Publish/Unpublish functions
+function publishSchedule(scheduleId) {
+    if (!confirm('Are you sure you want to publish this bus schedule to customers?')) {
+        return;
+    }
+    
+    // Get CSRF token
+    const csrftoken = getCookie('csrftoken');
+    
+    fetch(`/staff/schedules/${scheduleId}/publish/`, {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': csrftoken,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({})
+    })
+    .then(response => {
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        return response.json();
+    })
+    .then(data => {
+        if (data.success) {
+            alert('Schedule published successfully!');
+            setTimeout(() => location.reload(), 1000);
+        } else {
+            alert(data.error || 'Failed to publish schedule');
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        alert('An error occurred while publishing: ' + error.message);
+    });
+}
+
+function unpublishSchedule(scheduleId) {
+    if (!confirm('Are you sure you want to unpublish this schedule? Customers will no longer see it.')) {
+        return;
+    }
+    
+    // Get CSRF token
+    const csrftoken = getCookie('csrftoken');
+    
+    fetch(`/staff/schedules/${scheduleId}/unpublish/`, {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': csrftoken,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({})
+    })
+    .then(response => {
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        return response.json();
+    })
+    .then(data => {
+        if (data.success) {
+            alert('Schedule unpublished successfully!');
+            setTimeout(() => location.reload(), 1000);
+        } else {
+            alert(data.error || 'Failed to unpublish schedule');
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        alert('An error occurred while unpublishing: ' + error.message);
+    });
+}
+
+function publishNext7Days() {
+    if (!confirm('This will publish ALL unpublished schedules for the next 7 days. Continue?')) {
+        return;
+    }
+    
+    // Get CSRF token
+    const csrftoken = getCookie('csrftoken');
+    
+    fetch(`/staff/schedules/publish-next-7-days/`, {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': csrftoken,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ days: 7 })
+    })
+    .then(response => {
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        return response.json();
+    })
+    .then(data => {
+        if (data.success) {
+            alert(`Successfully published ${data.published_count} schedules!`);
+            setTimeout(() => location.reload(), 1500);
+        } else {
+            alert(data.error || 'Bulk publish failed');
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        alert('An error occurred during bulk publish: ' + error.message);
+    });
+}
+
+// Helper function to get CSRF token
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+</script>
+
+<style>
+.hidden {
+    display: none !important;
+}
+
+.schedule-row {
+    transition: background-color 0.3s ease;
+}
+
+.schedule-row:hover {
+    background-color: #fef3c7;
+}
+
+/* Animation for conflict rows */
+@keyframes pulse {
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.7;
+    }
+}
+
+.animate-pulse {
+    animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* Tooltip styling */
+.group:hover .group-hover\:block {
+    display: block !important;
+}
+
+/* Dark mode styles (optional) */
+.dark body {
+    background-color: #1f2937;
+    color: #f9fafb;
+}
+
+.dark .bg-white {
+    background-color: #374151;
+}
+
+.dark .text-gray-900 {
+    color: #f9fafb;
+}
+
+.dark .text-gray-700 {
+    color: #d1d5db;
+}
+
+.dark .text-gray-500 {
+    color: #9ca3af;
+}
+
+.dark .border-gray-300 {
+    border-color: #4b5563;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    .overflow-x-auto {
+        font-size: 0.875rem;
+    }
+    
+    .py-3 {
+        padding-top: 0.5rem;
+        padding-bottom: 0.5rem;
+    }
+    
+    .px-4 {
+        padding-left: 0.5rem;
+        padding-right: 0.5rem;
+    }
+}
+</style>
+{% endblock %}

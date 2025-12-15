@@ -1,0 +1,60 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Staff Login | Golden Bus</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Optional: Glass effect for form card */
+    .glass {
+      backdrop-filter: blur(10px);
+      background-color: rgba(255, 255, 255, 0.15);
+    }
+    .input-focus:focus {
+      border-color: #fbbf24; /* golden yellow */
+      box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.3);
+    }
+  </style>
+</head>
+<body class="flex items-center justify-center min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-yellow-900">
+
+  <!-- Main Card -->
+  <div class="glass p-10 rounded-3xl shadow-2xl w-full max-w-sm text-center">
+    
+    <!-- Logo -->
+    <img src="{% static 'staff_dashboard/img/logo.png' %}" alt="Golden Bus Logo" class="mx-auto w-24 mb-6"/>
+
+    <h1 class="text-3xl font-bold text-yellow-400 mb-6">Staff Login</h1>
+
+    <!-- Form -->
+    <form method="post" class="space-y-5">
+      {% csrf_token %}
+      <div>
+        <input type="text" name="username" placeholder="Username"
+               class="w-full px-4 py-2 rounded-xl border border-gray-300 input-focus text-gray-900" required>
+      </div>
+      <div>
+        <input type="password" name="password" placeholder="Password"
+               class="w-full px-4 py-2 rounded-xl border border-gray-300 input-focus text-gray-900" required>
+      </div>
+      <button type="submit"
+              class="w-full bg-yellow-500 hover:bg-yellow-600 text-gray-900 py-2 rounded-xl font-semibold transition">
+        Login
+      </button>
+    </form>
+
+    <!-- Messages -->
+    {% if messages %}
+    <div class="mt-4">
+      {% for message in messages %}
+        <p class="text-red-500 text-sm">{{ message }}</p>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <p class="mt-6 text-gray-300 text-sm">Powered by Golden Bus</p>
+  </div>
+
+</body>
+</html>

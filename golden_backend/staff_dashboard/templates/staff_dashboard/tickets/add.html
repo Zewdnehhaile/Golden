@@ -1,0 +1,26 @@
+{% extends 'staff_dashboard/base.html' %}
+
+{% block content %}
+<h2>Add Ticket</h2>
+
+<form method="post">
+    {% csrf_token %}
+    <table>
+        <tr>
+            <td>Customer:</td>
+            <td>{{ form.customer }}</td>
+        </tr>
+        <tr>
+            <td>Schedule:</td>
+            <td>{{ form.schedule }}</td>
+        </tr>
+        <tr>
+            <td>Seat Number:</td>
+            <td>{{ form.seat_number }}</td>
+        </tr>
+    </table>
+    <button type="submit" class="btn">Save Ticket</button>
+</form>
+
+<a href="{% url 'ticket_list' %}">Back to Ticket List</a>
+{% endblock %}

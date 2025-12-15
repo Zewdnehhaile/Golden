@@ -1,0 +1,87 @@
+{% extends 'staff_dashboard/base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto mt-8">
+    <h2 class="text-2xl font-bold text-yellow-700 mb-6 flex items-center space-x-2">
+        <img src="{% static 'staff_dashboard/img/ticket_icon.png' %}" class="w-8 h-8" />
+        Ticket Details #{{ ticket.id }}
+    </h2>
+
+    <div class="bg-white rounded-xl shadow-md p-6">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- Customer Information -->
+            <div>
+                <h3 class="text-lg font-semibold text-gray-800 mb-4">👤 Customer Information</h3>
+                <div class="space-y-2">
+                    <p><strong>Name:</strong> {{ ticket.customer.get_full_name|default:ticket.customer.username }}</p>
+                    <p><strong>Email:</strong> {{ ticket.customer.email }}</p>
+                    <p><strong>User Type:</strong> {{ ticket.customer.user_type }}</p>
+                </div>
+            </div>
+
+            <!-- Ticket Information -->
+            <div>
+                <h3 class="text-lg font-semibold text-gray-800 mb-4">🎫 Ticket Information</h3>
+                <div class="space-y-2">
+                    <p><strong>Seat Number:</strong> <span class="font-mono bg-blue-100 px-2 py-1 rounded">{{ ticket.seat_number }}</span></p>
+                    <p><strong>Booking Date:</strong> {{ ticket.booking_date|date:"M j, Y g:i A" }}</p>
+                    <p><strong>Status:</strong> 
+                        {% if ticket.checkin_set.exists %}
+                            <span class="bg-green-100 text-green-800 px-2 py-1 rounded text-sm">Checked In</span>
+                        {% else %}
+                            <span class="bg-yellow-100 text-yellow-800 px-2 py-1 rounded text-sm">Not Checked In</span>
+                        {% endif %}
+                    </p>
+                </div>
+            </div>
+
+            <!-- Schedule Information -->
+            <div class="md:col-span-2">
+                <h3 class="text-lg font-semibold text-gray-800 mb-4">🚍 Schedule Information</h3>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                        <p><strong>Route:</strong> {{ ticket.schedule.route.departure }} → {{ ticket.schedule.route.destination }}</p>
+                        <p><strong>Distance:</strong> {{ ticket.schedule.route.distance_km }} km</p>
+                    </div>
+                    <div>
+                        <p><strong>Departure:</strong> {{ ticket.schedule.departure_time|date:"M j, Y g:i A" }}</p>
+                        <p><strong>Arrival:</strong> {{ ticket.schedule.arrival_time|date:"M j, Y g:i A" }}</p>
+                    </div>
+                    <div>
+                        <p><strong>Bus:</strong> {{ ticket.schedule.bus.plate_number }}</p>
+                        <p><strong>Type:</strong> {{ ticket.schedule.bus.bus_type }}</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Check-in Information -->
+        {% if ticket.checkin_set.exists %}
+        <div class="mt-6 border-t pt-6">
+            <h3 class="text-lg font-semibold text-gray-800 mb-4">✅ Check-in Information</h3>
+            {% for checkin in ticket.checkin_set.all %}
+            <div class="bg-green-50 border border-green-200 rounded-lg p-4">
+                <p><strong>Checked in by:</strong> {{ checkin.staff.get_full_name|default:checkin.staff.username }}</p>
+                <p><strong>Check-in time:</strong> {{ checkin.checkin_time|date:"M j, Y g:i A" }}</p>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- Actions -->
+        <div class="mt-6 border-t pt-6">
+            <div class="flex space-x-4">
+                <a href="{% url 'ticket_list' %}" class="bg-gray-500 hover:bg-gray-600 text-white py-2 px-4 rounded-lg transition">
+                    Back to Tickets
+                </a>
+                {% if not ticket.checkin_set.exists %}
+                <a href="{% url 'ticket_checkin' %}" class="bg-green-600 hover:bg-green-700 text-white py-2 px-4 rounded-lg transition">
+                    Check-in Passenger
+                </a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

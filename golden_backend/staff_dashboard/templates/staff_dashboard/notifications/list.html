@@ -1,0 +1,26 @@
+{% extends 'staff_dashboard/base.html' %}
+
+{% block content %}
+<div class="container-fluid">
+    <h1>Notifications</h1>
+    
+    <div class="row">
+        <div class="col-md-12">
+            {% for notification in notifications %}
+            <div class="card mb-3 {% if not notification.is_read %}border-left-primary{% endif %}">
+                <div class="card-body">
+                    <h5 class="card-title">{{ notification.title }}</h5>
+                    <p class="card-text">{{ notification.message }}</p>
+                    <small class="text-muted">{{ notification.created_at }}</small>
+                    {% if notification.related_refund %}
+                    <a href="#" class="btn btn-sm btn-info">View Refund</a>
+                    {% endif %}
+                </div>
+            </div>
+            {% empty %}
+            <p>No notifications yet.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}

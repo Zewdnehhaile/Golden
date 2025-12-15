@@ -1,0 +1,143 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Golden Staff Dashboard</title>
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Optional: Custom Tailwind Config -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'golden': {
+                            500: '#d4af37',
+                            600: '#b8860b',
+                            700: '#8b6914',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Font Awesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+</head>
+
+<body class="bg-gray-100 min-h-screen">
+
+    <!-- Navigation -->
+    <nav class="bg-gradient-to-r from-yellow-600 to-yellow-800 text-white shadow-lg">
+        <div class="max-w-7xl mx-auto px-4">
+            <div class="flex justify-between items-center h-16">
+                <!-- Logo -->
+                <div class="flex items-center space-x-3">
+                    <i class="fas fa-bus text-2xl"></i>
+                    <span class="text-xl font-bold">Golden Staff</span>
+                </div>
+
+                <!-- Navigation Links -->
+                <div class="flex space-x-1">
+                    <a href="{% url 'staff_home' %}"
+                        class="flex items-center px-4 py-2 rounded-lg hover:bg-yellow-500 transition-all duration-200 {% if request.resolver_match.url_name == 'staff_home' %}bg-yellow-500{% endif %}">
+                        <i class="fas fa-home mr-2"></i>
+                        <span>Home</span>
+                    </a>
+
+                    <a href="{% url 'schedule_list' %}"
+                        class="flex items-center px-4 py-2 rounded-lg hover:bg-yellow-500 transition-all duration-200 {% if request.resolver_match.url_name == 'schedule_list' %}bg-yellow-500{% endif %}">
+                        <i class="fas fa-clock mr-2"></i>
+                        <span>Schedules</span>
+                    </a>
+
+                    <a href="{% url 'ticket_list' %}"
+                        class="flex items-center px-4 py-2 rounded-lg hover:bg-yellow-500 transition-all duration-200 {% if request.resolver_match.url_name == 'ticket_list' %}bg-yellow-500{% endif %}">
+                        <i class="fas fa-ticket-alt mr-2"></i>
+                        <span>Tickets</span>
+                    </a>
+
+                    <a href="{% url 'checkin_list' %}"
+                        class="flex items-center px-4 py-2 rounded-lg hover:bg-yellow-500 transition-all duration-200 {% if request.resolver_match.url_name == 'checkin_list' %}bg-yellow-500{% endif %}">
+                        <i class="fas fa-user-check mr-2"></i>
+                        <span>Check-in</span>
+                    </a>
+                    <a href="{% url 'refund_management' %}"
+                        class="flex items-center px-4 py-2 rounded-lg hover:bg-yellow-500 transition-all duration-200 {% if request.resolver_match.url_name == 'refund_management' %}bg-yellow-500{% endif %}">
+                        <i class="fas fa-money-bill-wave mr-2"></i>
+                        <span>Refunds</span>
+                    </a>
+                </div>
+
+                <!-- User Info -->
+                <div class="flex items-center space-x-4">
+                    <!-- Notification Bell -->
+                    <div class="relative">
+                        <a href="{% url 'staff_notifications' %}"
+                            class="flex items-center text-white hover:text-yellow-200 transition">
+                            <i class="fas fa-bell text-xl"></i>
+                            {% if unread_count and unread_count > 0 %}
+                            <span
+                                class="absolute -top-2 -right-2 bg-red-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
+                                {{ unread_count }}
+                            </span>
+                            {% endif %}
+                        </a>
+                    </div>
+
+                    <span class="text-yellow-200">
+                        <i class="fas fa-user-circle mr-1"></i>
+                        {{ request.user.username }}
+                    </span>
+                    <a href="{% url 'staff_logout' %}"
+                        class="flex items-center px-3 py-1 bg-red-500 rounded-lg hover:bg-red-600 transition">
+                        <i class="fas fa-sign-out-alt mr-2"></i>
+                        Logout
+                    </a>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto p-6">
+        <!-- Messages -->
+        {% if messages %}
+        <div class="mb-6 space-y-2">
+            {% for message in messages %}
+            <div class="p-4 rounded-lg text-white 
+                {% if message.tags == 'success' %}bg-green-500
+                {% elif message.tags == 'error' %}bg-red-500
+                {% elif message.tags == 'warning' %}bg-yellow-500
+                {% else %}bg-blue-500{% endif %}">
+                <div class="flex items-center">
+                    {% if message.tags == 'success' %}
+                    <i class="fas fa-check-circle mr-2"></i>
+                    {% elif message.tags == 'error' %}
+                    <i class="fas fa-exclamation-circle mr-2"></i>
+                    {% elif message.tags == 'warning' %}
+                    <i class="fas fa-exclamation-triangle mr-2"></i>
+                    {% else %}
+                    <i class="fas fa-info-circle mr-2"></i>
+                    {% endif %}
+                    {{ message }}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- Page Content -->
+        {% block content %}
+        {% endblock %}
+    </main>
+
+</body>
+
+</html>

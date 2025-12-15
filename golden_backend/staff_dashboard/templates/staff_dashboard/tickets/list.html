@@ -1,0 +1,68 @@
+{% extends 'staff_dashboard/base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="mb-6">
+    <h2 class="text-2xl font-bold text-yellow-700 flex items-center space-x-2">
+        <img src="{% static 'staff_dashboard/img/book-open.svg' %}" class="w-6 h-6" alt="Tickets"/>
+        Manage Tickets
+    </h2>
+</div>
+
+<div class="bg-white rounded-xl shadow-md overflow-hidden">
+    <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-gray-200">
+            <thead class="bg-yellow-100">
+                <tr>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Ticket ID</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Customer</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Schedule</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Seat</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Booking Date</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Status</th>
+                    <th class="py-3 px-4 text-left text-xs font-medium text-yellow-800 uppercase tracking-wider">Actions</th>
+                </tr>
+            </thead>
+            <tbody class="bg-white divide-y divide-gray-200">
+                {% for ticket in tickets %}
+                <tr class="hover:bg-yellow-50 transition">
+                    <td class="py-3 px-4 whitespace-nowrap text-sm font-medium text-gray-900">#{{ ticket.id }}</td>
+                    <td class="py-3 px-4 whitespace-nowrap text-sm text-gray-700">
+                        <div class="font-semibold">{{ ticket.customer.get_full_name|default:ticket.customer.username }}</div>
+                        <div class="text-xs text-gray-500">{{ ticket.customer.email }}</div>
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap text-sm text-gray-700">
+                        <div class="font-semibold">{{ ticket.schedule.route.departure }} → {{ ticket.schedule.route.destination }}</div>
+                        <div class="text-xs text-gray-500">{{ ticket.schedule.departure_time|date:"M j, g:i A" }}</div>
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap text-sm font-semibold text-blue-600">
+                        {{ ticket.seat_number }}
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap text-sm text-gray-700">
+                        {{ ticket.booking_date|date:"M j, Y" }}
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap">
+                        {% if ticket.checkin_set.exists %}
+                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                                Checked In
+                            </span>
+                        {% else %}
+                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">
+                                Not Checked In
+                            </span>
+                        {% endif %}
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap text-sm font-medium">
+                        <a href="{% url 'ticket_detail' ticket.id %}" class="text-blue-600 hover:text-blue-900">View</a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" class="py-4 px-4 text-center text-gray-500">No tickets found.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

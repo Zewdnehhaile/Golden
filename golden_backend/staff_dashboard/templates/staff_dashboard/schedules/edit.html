@@ -1,0 +1,1148 @@
+{% extends 'staff_dashboard/base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="max-w-6xl mx-auto">
+  <!-- Header with dynamic language -->
+  <div class="mb-6">
+    <h2 id="headerTitle" class="text-2xl font-bold text-yellow-700 flex items-center">
+      <i class="fas fa-calendar-edit mr-3"></i>
+      Edit Bus Schedule
+    </h2>
+    <p id="headerDescription" class="text-gray-600 mt-2">
+      Edit bus schedule using Gregorian or Ethiopian calendar system
+    </p>
+  </div>
+
+  <!-- Calendar System Toggle -->
+  <div class="mb-8 p-4 bg-white rounded-xl shadow-md border border-gray-300">
+    <div class="flex items-center justify-between">
+      <div>
+        <h3 class="text-lg font-semibold text-gray-800 mb-1">Select Calendar System</h3>
+        <p class="text-sm text-gray-600">Select your preferred calendar system below</p>
+      </div>
+      <div class="flex items-center space-x-4">
+        <span class="text-sm font-medium text-gray-700">Ethiopian (Amharic)</span>
+        <label class="relative inline-flex items-center cursor-pointer">
+          <input type="checkbox" id="calendarToggle" class="sr-only peer" {% if calendar_system == 'gregorian' %}checked{% endif %}>
+          <div
+            class="w-14 h-7 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-blue-600">
+          </div>
+          <span class="ml-3 text-sm font-medium text-gray-700">Other (English)</span>
+        </label>
+      </div>
+    </div>
+    <div class="mt-3 p-3 bg-yellow-50 rounded-lg border border-yellow-200">
+      <p class="text-sm text-yellow-700">
+        <i class="fas fa-info-circle mr-2"></i>
+        <strong id="currentCalendarInfo">
+          {% if calendar_system == 'ethiopian' %}
+          Ethiopian calendar is being used
+          {% else %}
+          Gregorian calendar is being used
+          {% endif %}
+        </strong> - Using
+        {% if calendar_system == 'ethiopian' %}
+        Ethiopian date and time format in Amharic language.
+        {% else %}
+        Gregorian date and time format in English language.
+        {% endif %}
+      </p>
+    </div>
+  </div>
+
+  <!-- Form -->
+  <div class="bg-white rounded-xl shadow-lg p-6">
+    <form method="post" id="scheduleForm" novalidate>
+      {% csrf_token %}
+
+      <!-- Hidden input to track which calendar is being used -->
+      <input type="hidden" name="calendar_system" id="calendarSystemInput"
+        value="{{ calendar_system|default:'ethiopian' }}">
+
+      <!-- Basic Information - Single set of fields with dynamic labels -->
+      <div id="basicInfoSection" class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+        <div>
+          <label id="busLabel" class="block text-sm font-medium text-gray-700 mb-2">
+            <i class="fas fa-bus mr-2"></i>{% if calendar_system == 'ethiopian' %}አውቶቡስ{% else %}Bus{% endif %}
+          </label>
+          {{ form.bus }}
+          {{ form.bus.errors }}
+        </div>
+        <div>
+          <label id="routeLabel" class="block text-sm font-medium text-gray-700 mb-2">
+            <i class="fas fa-route mr-2"></i>{% if calendar_system == 'ethiopian' %}መስመር{% else %}Route{% endif %}
+          </label>
+          {{ form.route }}
+          {{ form.route.errors }}
+        </div>
+      </div>
+
+      <!-- Ethiopian Calendar Section (Amharic Only) -->
+      <div id="ethiopianCalendarSection"
+        class="mb-8 p-6 bg-green-50 rounded-xl border border-green-200 {% if calendar_system == 'gregorian' %}hidden{% endif %}">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-xl font-bold text-green-800 flex items-center">
+            <i class="fas fa-calendar-alt mr-3"></i>
+            {% if calendar_system == 'ethiopian' %}የኢትዮጵያ ቀን መቁጠሪያ{% else %}Ethiopian Calendar{% endif %}
+          </h3>
+          <span class="bg-green-100 text-green-800 px-3 py-1 rounded-full text-sm font-bold">
+            {% if calendar_system == 'ethiopian' %}አማርኛ{% else %}Amharic{% endif %}
+          </span>
+        </div>
+
+        <!-- Ethiopian Date -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">
+              <span class="bg-green-100 text-green-800 px-2 py-1 rounded text-xs font-bold mr-2">{% if calendar_system == 'ethiopian' %}ዓ.ም.{% else %}Year{% endif %}</span>
+              {% if calendar_system == 'ethiopian' %}ዓመት{% else %}Year{% endif %}
+            </label>
+            {{ form.ethiopian_year }}
+            {% if form.ethiopian_year.errors %}
+            <div class="text-red-600 text-sm mt-1">{{ form.ethiopian_year.errors }}</div>
+            {% endif %}
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">
+              <span class="bg-green-100 text-green-800 px-2 py-1 rounded text-xs font-bold mr-2">{% if calendar_system == 'ethiopian' %}ወር{% else %}Month{% endif %}</span>
+              {% if calendar_system == 'ethiopian' %}ወር{% else %}Month{% endif %}
+            </label>
+            {{ form.ethiopian_month }}
+            <div class="text-xs text-gray-500 mt-1">1-13 {% if calendar_system == 'ethiopian' %}(መስከረም እስከ ጳጉሜ){% else %}(Meskerem to Pagume){% endif %}</div>
+            {% if form.ethiopian_month.errors %}
+            <div class="text-red-600 text-sm mt-1">{{ form.ethiopian_month.errors }}</div>
+            {% endif %}
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">
+              <span class="bg-green-100 text-green-800 px-2 py-1 rounded text-xs font-bold mr-2">{% if calendar_system == 'ethiopian' %}ቀን{% else %}Day{% endif %}</span>
+              {% if calendar_system == 'ethiopian' %}ቀን{% else %}Day{% endif %}
+            </label>
+            {{ form.ethiopian_day }}
+            <div class="text-xs text-gray-500 mt-1">1-30 {% if calendar_system == 'ethiopian' %}(1-6 ለጳጉሜ){% else %}(1-6 for Pagume){% endif %}</div>
+            {% if form.ethiopian_day.errors %}
+            <div class="text-red-600 text-sm mt-1">{{ form.ethiopian_day.errors }}</div>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Departure Time -->
+        <div class="mb-6 p-5 bg-blue-50 rounded-lg border border-blue-200">
+          <h4 class="font-semibold text-blue-800 mb-3 flex items-center">
+            <i class="fas fa-arrow-right mr-2"></i>
+            {% if calendar_system == 'ethiopian' %}የመነሻ ጊዜ{% else %}Departure Time{% endif %}
+          </h4>
+
+          <!-- Period Selection -->
+          <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-700 mb-2">
+              {% if calendar_system == 'ethiopian' %}የመነሻ ጊዜ{% else %}Departure Period{% endif %}
+            </label>
+            <div class="flex space-x-6">
+              <label class="flex items-center space-x-2 cursor-pointer">
+                <input type="radio" name="ethiopian_departure_period" value="morning" {% if ethiopian_departure_period == 'morning' or not ethiopian_departure_period %}checked{% endif %}
+                  class="w-4 h-4 text-blue-600">
+                <span class="text-gray-700">{% if calendar_system == 'ethiopian' %}ጠዋት{% else %}Morning{% endif %}</span>
+              </label>
+              <label class="flex items-center space-x-2 cursor-pointer">
+                <input type="radio" name="ethiopian_departure_period" value="afternoon" {% if ethiopian_departure_period == 'afternoon' %}checked{% endif %} class="w-4 h-4 text-blue-600">
+                <span class="text-gray-700">{% if calendar_system == 'ethiopian' %}ቀን{% else %}Afternoon{% endif %}</span>
+              </label>
+              <label class="flex items-center space-x-2 cursor-pointer">
+                <input type="radio" name="ethiopian_departure_period" value="evening" {% if ethiopian_departure_period == 'evening' %}checked{% endif %} class="w-4 h-4 text-blue-600">
+                <span class="text-gray-700">{% if calendar_system == 'ethiopian' %}ማታ{% else %}Evening{% endif %}</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Time Selection -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-2">
+                {% if calendar_system == 'ethiopian' %}ሰዓት{% else %}Hour{% endif %}
+              </label>
+              <select name="ethiopian_departure_hour" id="id_ethiopian_departure_hour"
+                class="w-full p-2 border border-gray-300 rounded-lg">
+                <option value="">---------</option>
+                <option value="12" {% if ethiopian_departure_hour == "12" %}selected{% endif %}>12</option>
+                <option value="1" {% if ethiopian_departure_hour == "1" %}selected{% endif %}>1</option>
+                <option value="2" {% if ethiopian_departure_hour == "2" %}selected{% endif %}>2</option>
+                <option value="3" {% if ethiopian_departure_hour == "3" %}selected{% endif %}>3</option>
+                <option value="4" {% if ethiopian_departure_hour == "4" %}selected{% endif %}>4</option>
+                <option value="5" {% if ethiopian_departure_hour == "5" %}selected{% endif %}>5</option>
+                <option value="6" {% if ethiopian_departure_hour == "6" %}selected{% endif %}>6</option>
+                <option value="7" {% if ethiopian_departure_hour == "7" %}selected{% endif %}>7</option>
+                <option value="8" {% if ethiopian_departure_hour == "8" %}selected{% endif %}>8</option>
+                <option value="9" {% if ethiopian_departure_hour == "9" %}selected{% endif %}>9</option>
+                <option value="10" {% if ethiopian_departure_hour == "10" %}selected{% endif %}>10</option>
+                <option value="11" {% if ethiopian_departure_hour == "11" %}selected{% endif %}>11</option>
+              </select>
+              {% if form.ethiopian_departure_hour.errors %}
+              <div class="text-red-600 text-sm mt-1">{{ form.ethiopian_departure_hour.errors }}</div>
+              {% endif %}
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-2">
+                {% if calendar_system == 'ethiopian' %}ደቂቃ{% else %}Minute{% endif %}
+              </label>
+              <select name="ethiopian_departure_minute" id="id_ethiopian_departure_minute"
+                class="w-full p-2 border border-gray-300 rounded-lg" required>
+                <option value="">---------</option>
+                <option value="0" {% if ethiopian_departure_minute == "0" %}selected{% endif %}>00</option>
+                <option value="15" {% if ethiopian_departure_minute == "15" %}selected{% endif %}>15</option>
+                <option value="30" {% if ethiopian_departure_minute == "30" %}selected{% endif %}>30</option>
+                <option value="45" {% if ethiopian_departure_minute == "45" %}selected{% endif %}>45</option>
+              </select>
+              {% if form.ethiopian_departure_minute.errors %}
+              <div class="text-red-600 text-sm mt-1">{{ form.ethiopian_departure_minute.errors }}</div>
+              {% endif %}
+            </div>
+            <div class="flex items-end">
+              <div class="p-3 bg-blue-100 rounded-lg w-full">
+                <p class="text-sm text-blue-800">
+                  <i class="fas fa-globe-americas mr-2"></i>
+                  <span id="departureInternationalTime">{{ ethiopian_departure_time|default:"6:00 AM" }}</span>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Arrival Time -->
+        <div class="mb-6 p-5 bg-green-50 rounded-lg border border-green-200">
+          <h4 class="font-semibold text-green-800 mb-3 flex items-center">
+            <i class="fas fa-flag-checkered mr-2"></i>
+            {% if calendar_system == 'ethiopian' %}የመድረሻ ጊዜ{% else %}Arrival Time{% endif %}
+          </h4>
+
+          <!-- Period Selection -->
+          <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-700 mb-2">
+              {% if calendar_system == 'ethiopian' %}የመድረሻ ጊዜ{% else %}Arrival Period{% endif %}
+            </label>
+            <div class="flex space-x-6">
+              <label class="flex items-center space-x-2 cursor-pointer">
+                <input type="radio" name="ethiopian_arrival_period" value="morning" {% if ethiopian_arrival_period == 'morning' %}checked{% endif %} class="w-4 h-4 text-green-600">
+                <span class="text-gray-700">{% if calendar_system == 'ethiopian' %}ጠዋት{% else %}Morning{% endif %}</span>
+              </label>
+              <label class="flex items-center space-x-2 cursor-pointer">
+                <input type="radio" name="ethiopian_arrival_period" value="afternoon" {% if ethiopian_arrival_period == 'afternoon' or not ethiopian_arrival_period %}checked{% endif %}
+                  class="w-4 h-4 text-green-600">
+                <span class="text-gray-700">{% if calendar_system == 'ethiopian' %}ቀን{% else %}Afternoon{% endif %}</span>
+              </label>
+              <label class="flex items-center space-x-2 cursor-pointer">
+                <input type="radio" name="ethiopian_arrival_period" value="evening" {% if ethiopian_arrival_period == 'evening' %}checked{% endif %} class="w-4 h-4 text-green-600">
+                <span class="text-gray-700">{% if calendar_system == 'ethiopian' %}ማታ{% else %}Evening{% endif %}</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Time Selection -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-2">
+                {% if calendar_system == 'ethiopian' %}ሰዓት{% else %}Hour{% endif %}
+              </label>
+              <select name="ethiopian_arrival_hour" id="id_ethiopian_arrival_hour"
+                class="w-full p-2 border border-gray-300 rounded-lg">
+                <option value="">---------</option>
+                <option value="12" {% if ethiopian_arrival_hour == "12" %}selected{% endif %}>12</option>
+                <option value="1" {% if ethiopian_arrival_hour == "1" %}selected{% endif %}>1</option>
+                <option value="2" {% if ethiopian_arrival_hour == "2" %}selected{% endif %}>2</option>
+                <option value="3" {% if ethiopian_arrival_hour == "3" %}selected{% endif %}>3</option>
+                <option value="4" {% if ethiopian_arrival_hour == "4" %}selected{% endif %}>4</option>
+                <option value="5" {% if ethiopian_arrival_hour == "5" %}selected{% endif %}>5</option>
+                <option value="6" {% if ethiopian_arrival_hour == "6" %}selected{% endif %}>6</option>
+                <option value="7" {% if ethiopian_arrival_hour == "7" %}selected{% endif %}>7</option>
+                <option value="8" {% if ethiopian_arrival_hour == "8" %}selected{% endif %}>8</option>
+                <option value="9" {% if ethiopian_arrival_hour == "9" %}selected{% endif %}>9</option>
+                <option value="10" {% if ethiopian_arrival_hour == "10" %}selected{% endif %}>10</option>
+                <option value="11" {% if ethiopian_arrival_hour == "11" %}selected{% endif %}>11</option>
+              </select>
+              {% if form.ethiopian_arrival_hour.errors %}
+              <div class="text-red-600 text-sm mt-1">{{ form.ethiopian_arrival_hour.errors }}</div>
+              {% endif %}
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-2">
+                {% if calendar_system == 'ethiopian' %}ደቂቃ{% else %}Minute{% endif %}
+              </label>
+              <select name="ethiopian_arrival_minute" id="id_ethiopian_arrival_minute"
+                class="w-full p-2 border border-gray-300 rounded-lg" required>
+                <option value="">---------</option>
+                <option value="0" {% if ethiopian_arrival_minute == "0" %}selected{% endif %}>00</option>
+                <option value="15" {% if ethiopian_arrival_minute == "15" %}selected{% endif %}>15</option>
+                <option value="30" {% if ethiopian_arrival_minute == "30" %}selected{% endif %}>30</option>
+                <option value="45" {% if ethiopian_arrival_minute == "45" %}selected{% endif %}>45</option>
+              </select>
+              {% if form.ethiopian_arrival_minute.errors %}
+              <div class="text-red-600 text-sm mt-1">{{ form.ethiopian_arrival_minute.errors }}</div>
+              {% endif %}
+            </div>
+            <div class="flex items-end">
+              <div class="p-3 bg-green-100 rounded-lg w-full">
+                <p class="text-sm text-green-800">
+                  <i class="fas fa-globe-americas mr-2"></i>
+                  <span id="arrivalInternationalTime">{{ ethiopian_arrival_time|default:"8:00 PM" }}</span>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Date Information -->
+        <div class="p-4 bg-yellow-50 rounded-lg border border-yellow-200">
+          <div class="flex flex-col md:flex-row md:items-center justify-between">
+            <div>
+              <p class="text-sm text-yellow-700 mb-2">
+                <i class="fas fa-calendar-day mr-2"></i>
+                <strong>{% if calendar_system == 'ethiopian' %}የአሁኑ የኢትዮጵያ ቀን፡{% else %}Current Ethiopian Date:{% endif %}</strong>
+                <span id="currentEthiopianDate" class="font-semibold text-lg">{{ current_ethiopian_date|default:"መስከረም 22, 2018" }}</span>
+              </p>
+            </div>
+            <div class="mt-4 md:mt-0">
+              <button type="button" id="todayBtn"
+                class="px-4 py-2 bg-yellow-600 text-white rounded-lg hover:bg-yellow-700 transition text-sm">
+                <i class="fas fa-calendar-day mr-2"></i>
+                {% if calendar_system == 'ethiopian' %}የዛሬውን ቀን ይጠቀሙ{% else %}Use Today's Date{% endif %}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Gregorian Calendar Section (English Only) -->
+      <div id="gregorianCalendarSection"
+        class="mb-8 p-6 bg-blue-50 rounded-xl border border-blue-200 {% if calendar_system == 'ethiopian' %}hidden{% endif %}">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-xl font-bold text-blue-800 flex items-center">
+            <i class="fas fa-calendar-alt mr-3"></i>
+            Gregorian Calendar
+          </h3>
+          <span class="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm font-bold">
+            English
+          </span>
+        </div>
+
+        <!-- Gregorian Date -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">
+              <span class="bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs font-bold mr-2">Year</span>
+              Year
+            </label>
+            {{ form.gregorian_year }}
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">
+              <span class="bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs font-bold mr-2">Month</span>
+              Month
+            </label>
+            {{ form.gregorian_month }}
+            <div class="text-xs text-gray-500 mt-1">1-12 (January to December)</div>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">
+              <span class="bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs font-bold mr-2">Day</span>
+              Day
+            </label>
+            {{ form.gregorian_day }}
+            <div class="text-xs text-gray-500 mt-1">1-31</div>
+          </div>
+        </div>
+
+        <!-- Departure Time -->
+        <div class="mb-6 p-5 bg-indigo-50 rounded-lg border border-indigo-200">
+          <h4 class="font-semibold text-indigo-800 mb-3 flex items-center">
+            <i class="fas fa-arrow-right mr-2"></i>
+            Departure Time
+          </h4>
+
+          <!-- Time Selection -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-2">
+                Hour (24h)
+              </label>
+              {{ form.gregorian_departure_hour }}
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-2">
+                Minute
+              </label>
+              {{ form.gregorian_departure_minute }}
+            </div>
+            <div class="flex items-end">
+              <div class="p-3 bg-blue-100 rounded-lg w-full">
+                <p class="text-sm text-blue-800">
+                  <i class="fas fa-clock mr-2"></i>
+                  <span id="gregorianDepartureTime">{{ gregorian_departure_time|default:"06:00" }}</span>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Arrival Time -->
+        <div class="mb-6 p-5 bg-purple-50 rounded-lg border border-purple-200">
+          <h4 class="font-semibold text-purple-800 mb-3 flex items-center">
+            <i class="fas fa-flag-checkered mr-2"></i>
+            Arrival Time
+          </h4>
+
+          <!-- Time Selection -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-2">
+                Hour (24h)
+              </label>
+              {{ form.gregorian_arrival_hour }}
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-2">
+                Minute
+              </label>
+              {{ form.gregorian_arrival_minute }}
+            </div>
+            <div class="flex items-end">
+              <div class="p-3 bg-green-100 rounded-lg w-full">
+                <p class="text-sm text-green-800">
+                  <i class="fas fa-clock mr-2"></i>
+                  <span id="gregorianArrivalTime">{{ gregorian_arrival_time|default:"20:00" }}</span>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Date Information -->
+        <div class="p-4 bg-yellow-50 rounded-lg border border-yellow-200">
+          <div class="flex flex-col md:flex-row md:items-center justify-between">
+            <div>
+              <p class="text-sm text-yellow-700 mb-2">
+                <i class="fas fa-calendar-day mr-2"></i>
+                <strong>Current Gregorian Date:</strong>
+                <span id="currentGregorianDate" class="font-semibold text-lg">{{ current_gregorian_date|default:"December 1, 2025" }}</span>
+              </p>
+            </div>
+            <div class="mt-4 md:mt-0">
+              <button type="button" id="gregorianTodayBtn"
+                class="px-4 py-2 bg-yellow-600 text-white rounded-lg hover:bg-yellow-700 transition text-sm">
+                <i class="fas fa-calendar-day mr-2"></i>
+                Use Today's Date
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Publish Option - Single field with dynamic label -->
+      <div id="publishSection" class="mb-8 p-5 bg-indigo-50 rounded-xl border border-indigo-200">
+        <div class="flex items-center">
+          <div class="flex items-center h-5">
+            <input type="checkbox" name="publish_immediately" value="true"
+              class="w-5 h-5 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500" id="publishCheckbox" {% if schedule.is_published %}checked{% endif %}>
+          </div>
+          <label for="publishCheckbox" class="ml-3 cursor-pointer">
+            <span id="publishLabel" class="text-lg font-semibold text-indigo-800">
+              <i class="fas fa-share-square mr-2"></i>
+              {% if calendar_system == 'ethiopian' %}ይህን መርሃ ግብር ወዲያውኑ ለደንበኞች ያሳውቁ{% else %}Publish This Schedule Immediately{% endif %}
+            </span>
+            <p id="publishDescription" class="text-sm text-indigo-600 mt-1 ml-7">
+              {% if calendar_system == 'ethiopian' %}ከተመረጠ፣ ይህ መርሃ ግብር ከተፈጠረ በኋላ ወዲያውኑ ለደንበኞች ይታያል።{% else %}If selected, this schedule will be visible to customers immediately after updating.{% endif %}
+            </p>
+          </label>
+        </div>
+      </div>
+
+      <!-- Form Errors -->
+      {% if form.non_field_errors %}
+      <div class="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg">
+        <div class="flex items-center text-red-700">
+          <i class="fas fa-exclamation-circle mr-3"></i>
+          <div>
+            <strong class="font-semibold">{% if calendar_system == 'ethiopian' %}እባክዎ የሚከተሉትን ስህተቶች ያርትዑ፡{% else %}Please correct the following errors:{% endif %}</strong>
+            <ul class="mt-1 list-disc list-inside">
+              {% for error in form.non_field_errors %}
+              <li>{{ error }}</li>
+              {% endfor %}
+            </ul>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- Price field - Single field with dynamic label -->
+      <div id="priceSection" class="mb-8 p-5 bg-purple-50 rounded-lg border border-purple-200">
+        <div class="flex flex-col md:flex-row md:items-center justify-between">
+          <div class="md:w-1/2">
+            <label id="priceLabel" class="block text-lg font-semibold text-purple-800 mb-3">
+              <i class="fas fa-money-bill-wave mr-2"></i>
+              {% if calendar_system == 'ethiopian' %}ዋጋ (ETB){% else %}Price (ETB){% endif %}
+            </label>
+            <div class="flex items-center">
+              <span id="currencySymbol"
+                class="bg-purple-100 text-purple-800 px-3 py-2 rounded-l-lg border border-r-0 border-purple-300 font-bold">{% if calendar_system == 'ethiopian' %}ብር{% else %}ETB{% endif %}</span>
+              {{ form.price }}
+            </div>
+            {{ form.price.errors }}
+          </div>
+          <div class="md:w-1/2 mt-4 md:mt-0 md:ml-6">
+            <div id="priceHelpText" class="text-sm text-purple-600">
+              <i class="fas fa-info-circle mr-1"></i>
+              {% if calendar_system == 'ethiopian' %}ዋጋ በኢትዮጵያ ብር. ይህ ዋጋ ለሁሉም ተሳፋሪዎች ይሠራል።{% else %}Price in Ethiopian Birr. This price applies to all passengers.{% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Buttons - Single set with dynamic labels -->
+      <div class="flex justify-end space-x-4 pt-6 border-t border-gray-200">
+        <a href="{% url 'schedule_list' %}"
+          class="px-6 py-3 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition font-medium">
+          <i class="fas fa-arrow-left mr-2"></i><span id="cancelButtonText">{% if calendar_system == 'ethiopian' %}ይቅር{% else %}Cancel{% endif %}</span>
+        </a>
+        <button type="submit"
+          class="px-8 py-3 bg-yellow-600 text-white rounded-lg hover:bg-yellow-700 transition font-bold flex items-center">
+          <i class="fas fa-save mr-2"></i><span id="submitButtonText">{% if calendar_system == 'ethiopian' %}መርሃ ግብር ያስቀምጡ{% else %}Update Schedule{% endif %}</span>
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Help Information - Dynamic -->
+  <div id="ethiopianHelp"
+    class="mt-8 bg-blue-50 rounded-xl p-6 border border-blue-200 {% if calendar_system == 'gregorian' %}hidden{% endif %}">
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="text-lg font-semibold text-blue-800 flex items-center">
+        <i class="fas fa-question-circle mr-2"></i>
+        {% if calendar_system == 'ethiopian' %}የኢትዮጵያ የቀን መቁጠሪያ መግለጫ{% else %}Ethiopian Calendar Information{% endif %}
+      </h3>
+      <span class="bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs font-bold">{% if calendar_system == 'ethiopian' %}አማርኛ{% else %}Amharic{% endif %}</span>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm text-blue-700">
+      <div>
+        <h4 class="font-semibold mb-2 text-blue-900">{% if calendar_system == 'ethiopian' %}የጊዜ አሰጣጥ{% else %}Time Format{% endif %}</h4>
+        <div class="bg-white p-3 rounded-lg border border-blue-200">
+          <div class="space-y-2">
+            <div class="flex justify-between">
+              <span>12:00 {% if calendar_system == 'ethiopian' %}ጠዋት{% else %}Morning{% endif %} =</span>
+              <span class="font-semibold">6:00 AM</span>
+            </div>
+            <div class="flex justify-between">
+              <span>6:00 {% if calendar_system == 'ethiopian' %}ጠዋት{% else %}Morning{% endif %} =</span>
+              <span class="font-semibold">12:00 PM</span>
+            </div>
+            <div class="flex justify-between">
+              <span>12:00 {% if calendar_system == 'ethiopian' %}ቀን{% else %}Noon{% endif %} =</span>
+              <span class="font-semibold">6:00 PM</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <h4 class="font-semibold mb-2 text-blue-900">{% if calendar_system == 'ethiopian' %}ጊዜ አሰጣጥ መመሪያ{% else %}Time Selection Guide{% endif %}</h4>
+        <ul class="space-y-2 bg-white p-3 rounded-lg border border-blue-200">
+          <li class="flex items-start">
+            <i class="fas fa-sun text-yellow-500 mr-2 mt-1"></i>
+            <span><strong>{% if calendar_system == 'ethiopian' %}ጠዋት፡{% else %}Morning:{% endif %}</strong> 12:00 {% if calendar_system == 'ethiopian' %}እስከ 11:00 ጠዋት{% else %}AM to 11:00 AM{% endif %}</span>
+          </li>
+          <li class="flex items-start">
+            <i class="fas fa-clock text-orange-500 mr-2 mt-1"></i>
+            <span><strong>{% if calendar_system == 'ethiopian' %}ቀን፡{% else %}Afternoon:{% endif %}</strong> 12:00 {% if calendar_system == 'ethiopian' %}እስከ 11:00 ቀን{% else %}PM to 11:00 PM{% endif %}</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gregorian Help Information -->
+  <div id="gregorianHelp"
+    class="mt-8 bg-green-50 rounded-xl p-6 border border-green-200 {% if calendar_system == 'ethiopian' %}hidden{% endif %}">
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="text-lg font-semibold text-green-800 flex items-center">
+        <i class="fas fa-question-circle mr-2"></i>
+        Gregorian Calendar Information
+      </h3>
+      <span class="bg-green-100 text-green-800 px-2 py-1 rounded text-xs font-bold">English</span>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm text-green-700">
+      <div>
+        <h4 class="font-semibold mb-2 text-green-900">Time Format</h4>
+        <div class="bg-white p-3 rounded-lg border border-green-200">
+          <div class="space-y-2">
+            <div class="flex justify-between">
+              <span>24-Hour Format:</span>
+              <span class="font-semibold">00:00 to 23:59</span>
+            </div>
+            <div class="flex justify-between">
+              <span>12-Hour Format:</span>
+              <span class="font-semibold">12:00 AM to 11:59 PM</span>
+            </div>
+            <div class="mt-3 pt-3 border-t border-green-100">
+              <div class="flex justify-between text-xs text-green-600">
+                <span>Example:</span>
+                <span class="font-semibold">06:00 = 6:00 AM</span>
+              </div>
+              <div class="flex justify-between text-xs text-green-600">
+                <span>Example:</span>
+                <span class="font-semibold">18:00 = 6:00 PM</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <h4 class="font-semibold mb-2 text-green-900">Time Selection Guide</h4>
+        <ul class="space-y-2 bg-white p-3 rounded-lg border border-green-200">
+          <li class="flex items-start">
+            <i class="fas fa-sun text-yellow-500 mr-2 mt-1"></i>
+            <span><strong>Morning:</strong> 12:00 AM to 11:59 AM</span>
+          </li>
+          <li class="flex items-start">
+            <i class="fas fa-sun text-orange-500 mr-2 mt-1"></i>
+            <span><strong>Afternoon:</strong> 12:00 PM to 5:59 PM</span>
+          </li>
+          <li class="flex items-start">
+            <i class="fas fa-moon text-indigo-500 mr-2 mt-1"></i>
+            <span><strong>Evening:</strong> 6:00 PM to 11:59 PM</span>
+          </li>
+          <li class="flex items-start">
+            <i class="fas fa-clock text-gray-500 mr-2 mt-1"></i>
+            <span><strong>Late Night:</strong> 12:00 AM to 5:59 AM</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    // Calendar toggle elements
+    const calendarToggle = document.getElementById('calendarToggle');
+    const calendarSystemInput = document.getElementById('calendarSystemInput');
+
+    // Calendar sections
+    const ethiopianCalendarSection = document.getElementById('ethiopianCalendarSection');
+    const gregorianCalendarSection = document.getElementById('gregorianCalendarSection');
+    const ethiopianHelp = document.getElementById('ethiopianHelp');
+    const gregorianHelp = document.getElementById('gregorianHelp');
+
+    // Header elements
+    const headerTitle = document.getElementById('headerTitle');
+    const headerDescription = document.getElementById('headerDescription');
+    const currentCalendarInfo = document.getElementById('currentCalendarInfo');
+
+    // Form field labels for dynamic text switching
+    const busLabel = document.getElementById('busLabel');
+    const routeLabel = document.getElementById('routeLabel');
+    const priceLabel = document.getElementById('priceLabel');
+    const currencySymbol = document.getElementById('currencySymbol');
+    const priceHelpText = document.getElementById('priceHelpText');
+    const publishLabel = document.getElementById('publishLabel');
+    const publishDescription = document.getElementById('publishDescription');
+    const cancelButtonText = document.getElementById('cancelButtonText');
+    const submitButtonText = document.getElementById('submitButtonText');
+    const formErrorTitle = document.getElementById('formErrorTitle');
+
+    // Time fields
+    const ethDepMinuteSelect = document.getElementById('id_ethiopian_departure_minute');
+    const ethArrMinuteSelect = document.getElementById('id_ethiopian_arrival_minute');
+    const gregDepMinuteSelect = document.getElementById('id_gregorian_departure_minute');
+    const gregArrMinuteSelect = document.getElementById('id_gregorian_arrival_minute');
+
+    // Initialize minute values if empty
+    function initializeMinuteValues() {
+      if (ethDepMinuteSelect && !ethDepMinuteSelect.value) {
+        ethDepMinuteSelect.value = '0';
+      }
+      if (ethArrMinuteSelect && !ethArrMinuteSelect.value) {
+        ethArrMinuteSelect.value = '0';
+      }
+      if (gregDepMinuteSelect && !gregDepMinuteSelect.value) {
+        gregDepMinuteSelect.value = '0';
+      }
+      if (gregArrMinuteSelect && !gregArrMinuteSelect.value) {
+        gregArrMinuteSelect.value = '0';
+      }
+    }
+
+    // Calendar toggle functionality
+    function updateCalendarDisplay() {
+      const isGregorian = calendarToggle.checked;
+      calendarSystemInput.value = isGregorian ? 'gregorian' : 'ethiopian';
+
+      // Toggle calendar sections
+      if (isGregorian) {
+        // Show Gregorian (English)
+        ethiopianCalendarSection.classList.add('hidden');
+        gregorianCalendarSection.classList.remove('hidden');
+        ethiopianHelp.classList.add('hidden');
+        gregorianHelp.classList.remove('hidden');
+
+        // Update labels to English
+        updateLabelsToEnglish();
+
+        // Update header
+        headerTitle.innerHTML = '<i class="fas fa-calendar-edit mr-3"></i>Edit Bus Schedule';
+        headerDescription.textContent = 'Edit bus schedule using Gregorian or Ethiopian calendar system';
+        currentCalendarInfo.textContent = 'Gregorian calendar is being used';
+      } else {
+        // Show Ethiopian (Amharic)
+        ethiopianCalendarSection.classList.remove('hidden');
+        gregorianCalendarSection.classList.add('hidden');
+        ethiopianHelp.classList.remove('hidden');
+        gregorianHelp.classList.add('hidden');
+
+        // Update labels to Amharic
+        updateLabelsToAmharic();
+
+        // Update header
+        headerTitle.innerHTML = '<i class="fas fa-calendar-edit mr-3"></i>መርሃ ግብር አስተካክል';
+        headerDescription.textContent = 'መርሃ ግብርን በግሬጎርያን ወይም በኢትዮጵያ ቀን መቁጠሪያ ይነሱ';
+        currentCalendarInfo.textContent = 'የኢትዮጵያ ቀን መቁጠሪያ እየተጠቀም ነው';
+      }
+    }
+
+    // Update labels to Amharic
+    function updateLabelsToAmharic() {
+      if (busLabel) busLabel.innerHTML = '<i class="fas fa-bus mr-2"></i>አውቶቡስ';
+      if (routeLabel) routeLabel.innerHTML = '<i class="fas fa-route mr-2"></i>መስመር';
+      if (priceLabel) priceLabel.innerHTML = '<i class="fas fa-money-bill-wave mr-2"></i>ዋጋ (ETB)';
+      if (currencySymbol) currencySymbol.textContent = 'ብር';
+      if (priceHelpText) priceHelpText.innerHTML = '<i class="fas fa-info-circle mr-1"></i>ዋጋ በኢትዮጵያ ብር. ይህ ዋጋ ለሁሉም ተሳፋሪዎች ይሠራል።';
+      if (publishLabel) publishLabel.innerHTML = '<i class="fas fa-share-square mr-2"></i>ይህን መርሃ ግብር ለደንበኞች ያሳውቁ';
+      if (publishDescription) publishDescription.textContent = 'ከተመረጠ፣ ይህ መርሃ ግብር ከተስተካከለ በኋላ ለደንበኞች ይታያል።';
+      if (cancelButtonText) cancelButtonText.textContent = 'ይቅር';
+      if (submitButtonText) submitButtonText.textContent = 'መርሃ ግብር አስተካክል';
+      if (formErrorTitle) formErrorTitle.textContent = 'እባክዎ የሚከተሉትን ስህተቶች ያርትዑ፡';
+    }
+
+    // Update labels to English
+    function updateLabelsToEnglish() {
+      if (busLabel) busLabel.innerHTML = '<i class="fas fa-bus mr-2"></i>Bus';
+      if (routeLabel) routeLabel.innerHTML = '<i class="fas fa-route mr-2"></i>Route';
+      if (priceLabel) priceLabel.innerHTML = '<i class="fas fa-money-bill-wave mr-2"></i>Price (ETB)';
+      if (currencySymbol) currencySymbol.textContent = 'ETB';
+      if (priceHelpText) priceHelpText.innerHTML = '<i class="fas fa-info-circle mr-1"></i>Price in Ethiopian Birr. This price applies to all passengers.';
+      if (publishLabel) publishLabel.innerHTML = '<i class="fas fa-share-square mr-2"></i>Publish This Schedule';
+      if (publishDescription) publishDescription.textContent = 'If selected, this schedule will be visible to customers immediately after updating.';
+      if (cancelButtonText) cancelButtonText.textContent = 'Cancel';
+      if (submitButtonText) submitButtonText.textContent = 'Update Schedule';
+      if (formErrorTitle) formErrorTitle.textContent = 'Please correct the following errors:';
+    }
+
+    // Convert Ethiopian time to international format
+    function convertEthiopianToInternational(hour, minute, period) {
+      let ethHour = parseInt(hour);
+      let intHour;
+
+      if (period === 'morning') {
+        // Ethiopian morning: 12 ጠዋት (6 AM) to 11 ጠዋት (5 AM + 12 hours = 5 PM?)
+        // Actually: 12 ጠዋት = 6:00 AM, 1 ጠዋት = 7:00 AM, ..., 11 ጠዋት = 5:00 PM
+        intHour = (ethHour + 6) % 12;
+        if (intHour === 0) intHour = 12;
+        const periodStr = ethHour <= 5 ? 'AM' : 'PM';
+        return `${intHour}:${minute.toString().padStart(2, '0')} ${periodStr}`;
+      } else if (period === 'afternoon') {
+        // Ethiopian afternoon: 12 ቀን (6 PM) to 11 ቀን (5 AM next day)
+        intHour = (ethHour + 6) % 12;
+        if (intHour === 0) intHour = 12;
+        const periodStr = ethHour <= 5 ? 'PM' : 'AM';
+        return `${intHour}:${minute.toString().padStart(2, '0')} ${periodStr}`;
+      } else { // evening
+        // Ethiopian evening: 12 ማታ (6 AM) to 11 ማታ (5 PM)
+        intHour = (ethHour + 6) % 12;
+        if (intHour === 0) intHour = 12;
+        const periodStr = ethHour <= 5 ? 'AM' : 'PM';
+        return `${intHour}:${minute.toString().padStart(2, '0')} ${periodStr}`;
+      }
+    }
+
+    // Convert 24-hour time to 12-hour format
+    function convert24To12Hour(hour, minute) {
+      let intHour = parseInt(hour);
+      let period = intHour >= 12 ? 'PM' : 'AM';
+      intHour = intHour % 12;
+      if (intHour === 0) intHour = 12;
+      return `${intHour}:${minute.toString().padStart(2, '0')} ${period}`;
+    }
+
+    // Update Ethiopian time display
+    function updateEthiopianTimeDisplay() {
+      // Departure time
+      const depHour = document.getElementById('id_ethiopian_departure_hour')?.value;
+      const depMinute = document.getElementById('id_ethiopian_departure_minute')?.value;
+      const depPeriodRadio = document.querySelector('input[name="ethiopian_departure_period"]:checked');
+      const depPeriod = depPeriodRadio ? depPeriodRadio.value : 'morning';
+
+      if (depHour && depMinute && depPeriod) {
+        const intTime = convertEthiopianToInternational(depHour, depMinute, depPeriod);
+        document.getElementById('departureInternationalTime').textContent = intTime;
+      }
+
+      // Arrival time
+      const arrHour = document.getElementById('id_ethiopian_arrival_hour')?.value;
+      const arrMinute = document.getElementById('id_ethiopian_arrival_minute')?.value;
+      const arrPeriodRadio = document.querySelector('input[name="ethiopian_arrival_period"]:checked');
+      const arrPeriod = arrPeriodRadio ? arrPeriodRadio.value : 'afternoon';
+
+      if (arrHour && arrMinute && arrPeriod) {
+        const intTime = convertEthiopianToInternational(arrHour, arrMinute, arrPeriod);
+        document.getElementById('arrivalInternationalTime').textContent = intTime;
+      }
+    }
+
+    // Update Gregorian time display
+    function updateGregorianTimeDisplay() {
+      // Departure time
+      const depHour = document.getElementById('id_gregorian_departure_hour')?.value;
+      const depMinute = document.getElementById('id_gregorian_departure_minute')?.value;
+
+      if (depHour && depMinute) {
+        const time = convert24To12Hour(depHour, depMinute);
+        document.getElementById('gregorianDepartureTime').textContent = time;
+      }
+
+      // Arrival time
+      const arrHour = document.getElementById('id_gregorian_arrival_hour')?.value;
+      const arrMinute = document.getElementById('id_gregorian_arrival_minute')?.value;
+
+      if (arrHour && arrMinute) {
+        const time = convert24To12Hour(arrHour, arrMinute);
+        document.getElementById('gregorianArrivalTime').textContent = time;
+      }
+    }
+
+    // Set today's date for Ethiopian calendar
+    function setEthiopianToday() {
+      // In a real application, you would fetch this from the server
+      // For demonstration, we'll use a fixed date
+      const today = new Date();
+      // This would normally be calculated on the server
+      // Using example Ethiopian date
+      const ethYear = '2018';
+      const ethMonth = '1'; // መስከረም
+      const ethDay = '22';
+
+      document.getElementById('id_ethiopian_year').value = ethYear;
+      document.getElementById('id_ethiopian_month').value = ethMonth;
+      document.getElementById('id_ethiopian_day').value = ethDay;
+
+      // Update display
+      const monthNames = ["መስከረም", "ጥቅምት", "ኅዳር", "ታኅሣሥ", "ጥር", "የካቲት",
+        "መጋቢት", "ሚያዝያ", "ግንቦት", "ሰኔ", "ሐምሌ", "ነሐሴ", "ጳጉሜ"];
+      const displayDate = `${monthNames[parseInt(ethMonth) - 1]} ${ethDay}, ${ethYear}`;
+      document.getElementById('currentEthiopianDate').textContent = displayDate;
+    }
+
+    // Set today's date for Gregorian calendar
+    function setGregorianToday() {
+      const today = new Date();
+      document.getElementById('id_gregorian_year').value = today.getFullYear();
+      document.getElementById('id_gregorian_month').value = today.getMonth() + 1;
+      document.getElementById('id_gregorian_day').value = today.getDate();
+
+      // Update display
+      const monthNames = ["January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"];
+      const displayDate = `${monthNames[today.getMonth()]} ${today.getDate()}, ${today.getFullYear()}`;
+      document.getElementById('currentGregorianDate').textContent = displayDate;
+    }
+
+    // Validate form before submission
+    function validateForm() {
+      const busField = document.getElementById('id_bus');
+      const routeField = document.getElementById('id_route');
+      const priceField = document.getElementById('id_price');
+
+      if (!busField.value || !routeField.value || !priceField.value) {
+        alert(calendarToggle.checked ?
+          'Please fill in all required fields (Bus, Route, and Price).' :
+          'እባክዎ ሁሉንም የሚፈለጉ መስኮች ይሙሉ (አውቶቡስ፣ መስመር እና ዋጋ)።');
+        return false;
+      }
+
+      // Validate date based on active calendar
+      if (calendarToggle.checked) {
+        // Gregorian validation
+        const gregYear = document.getElementById('id_gregorian_year').value;
+        const gregMonth = document.getElementById('id_gregorian_month').value;
+        const gregDay = document.getElementById('id_gregorian_day').value;
+        const gregDepHour = document.getElementById('id_gregorian_departure_hour').value;
+        const gregDepMinute = document.getElementById('id_gregorian_departure_minute').value;
+        const gregArrHour = document.getElementById('id_gregorian_arrival_hour').value;
+        const gregArrMinute = document.getElementById('id_gregorian_arrival_minute').value;
+
+        if (!gregYear || !gregMonth || !gregDay || !gregDepHour || !gregDepMinute || !gregArrHour || !gregArrMinute) {
+          alert('Please fill in all Gregorian date and time fields.');
+          return false;
+        }
+
+        // Validate date ranges
+        if (parseInt(gregMonth) < 1 || parseInt(gregMonth) > 12) {
+          alert('Month must be between 1 and 12.');
+          return false;
+        }
+
+        if (parseInt(gregDay) < 1 || parseInt(gregDay) > 31) {
+          alert('Day must be between 1 and 31.');
+          return false;
+        }
+      } else {
+        // Ethiopian validation
+        const ethYear = document.getElementById('id_ethiopian_year').value;
+        const ethMonth = document.getElementById('id_ethiopian_month').value;
+        const ethDay = document.getElementById('id_ethiopian_day').value;
+        const ethDepHour = document.getElementById('id_ethiopian_departure_hour').value;
+        const ethDepMinute = document.getElementById('id_ethiopian_departure_minute').value;
+        const ethArrHour = document.getElementById('id_ethiopian_arrival_hour').value;
+        const ethArrMinute = document.getElementById('id_ethiopian_arrival_minute').value;
+
+        if (!ethYear || !ethMonth || !ethDay || !ethDepHour || !ethDepMinute || !ethArrHour || !ethArrMinute) {
+          alert(calendarToggle.checked ?
+            'Please fill in all Ethiopian date and time fields.' :
+            'እባክዎ ሁሉንም የኢትዮጵያ ቀን እና ጊዜ መስኮች ይሙሉ።');
+          return false;
+        }
+
+        // Validate date ranges
+        if (parseInt(ethMonth) < 1 || parseInt(ethMonth) > 13) {
+          alert(calendarToggle.checked ?
+            'Month must be between 1 and 13 (መስከረም to ጳጉሜ).' :
+            'ወር በ 1 እና 13 (መስከረም እስከ ጳጉሜ) መካከል መሆን አለበት።');
+          return false;
+        }
+
+        if (parseInt(ethDay) < 1 || parseInt(ethDay) > 30) {
+          alert(calendarToggle.checked ?
+            'Day must be between 1 and 30 (1-6 for ጳጉሜ).' :
+            'ቀን በ 1 እና 30 (ለጳጉሜ 1-6) መካከል መሆን አለበት።');
+          return false;
+        }
+      }
+
+      return true;
+    }
+
+    // Initialize the page
+    function initializePage() {
+      initializeMinuteValues();
+      updateCalendarDisplay();
+
+      // Initialize time displays
+      if (calendarToggle.checked) {
+        updateGregorianTimeDisplay();
+      } else {
+        updateEthiopianTimeDisplay();
+      }
+
+      // Set up event listeners
+      setupEventListeners();
+    }
+
+    // Set up all event listeners
+    function setupEventListeners() {
+      // Calendar toggle
+      calendarToggle.addEventListener('change', function () {
+        updateCalendarDisplay();
+        if (calendarToggle.checked) {
+          updateGregorianTimeDisplay();
+        } else {
+          updateEthiopianTimeDisplay();
+        }
+      });
+
+      // Ethiopian time change listeners
+      document.getElementById('id_ethiopian_departure_hour')?.addEventListener('change', updateEthiopianTimeDisplay);
+      document.getElementById('id_ethiopian_departure_minute')?.addEventListener('change', updateEthiopianTimeDisplay);
+      document.querySelectorAll('input[name="ethiopian_departure_period"]').forEach(radio => {
+        radio.addEventListener('change', updateEthiopianTimeDisplay);
+      });
+
+      document.getElementById('id_ethiopian_arrival_hour')?.addEventListener('change', updateEthiopianTimeDisplay);
+      document.getElementById('id_ethiopian_arrival_minute')?.addEventListener('change', updateEthiopianTimeDisplay);
+      document.querySelectorAll('input[name="ethiopian_arrival_period"]').forEach(radio => {
+        radio.addEventListener('change', updateEthiopianTimeDisplay);
+      });
+
+      // Gregorian time change listeners
+      document.getElementById('id_gregorian_departure_hour')?.addEventListener('change', updateGregorianTimeDisplay);
+      document.getElementById('id_gregorian_departure_minute')?.addEventListener('change', updateGregorianTimeDisplay);
+      document.getElementById('id_gregorian_arrival_hour')?.addEventListener('change', updateGregorianTimeDisplay);
+      document.getElementById('id_gregorian_arrival_minute')?.addEventListener('change', updateGregorianTimeDisplay);
+
+      // Today buttons
+      document.getElementById('todayBtn')?.addEventListener('click', setEthiopianToday);
+      document.getElementById('gregorianTodayBtn')?.addEventListener('click', setGregorianToday);
+
+      // Form submission
+      document.getElementById('scheduleForm')?.addEventListener('submit', function (e) {
+        if (!validateForm()) {
+          e.preventDefault();
+          return;
+        }
+
+        // Disable inactive calendar fields before submission
+        if (calendarToggle.checked) {
+          // Disable Ethiopian fields
+          const ethFields = [
+            'id_ethiopian_year', 'id_ethiopian_month', 'id_ethiopian_day',
+            'id_ethiopian_departure_hour', 'id_ethiopian_departure_minute',
+            'id_ethiopian_arrival_hour', 'id_ethiopian_arrival_minute'
+          ];
+          ethFields.forEach(fieldId => {
+            const field = document.getElementById(fieldId);
+            if (field) field.disabled = true;
+          });
+
+          document.querySelectorAll('input[name="ethiopian_departure_period"]').forEach(radio => radio.disabled = true);
+          document.querySelectorAll('input[name="ethiopian_arrival_period"]').forEach(radio => radio.disabled = true);
+        } else {
+          // Disable Gregorian fields
+          const gregFields = [
+            'id_gregorian_year', 'id_gregorian_month', 'id_gregorian_day',
+            'id_gregorian_departure_hour', 'id_gregorian_departure_minute',
+            'id_gregorian_arrival_hour', 'id_gregorian_arrival_minute'
+          ];
+          gregFields.forEach(fieldId => {
+            const field = document.getElementById(fieldId);
+            if (field) field.disabled = true;
+          });
+        }
+      });
+    }
+
+    // Initialize the page when DOM is loaded
+    initializePage();
+  });
+
+  // Bus conflict checking function (for future implementation)
+  async function checkBusConflicts() {
+    // This function would check for scheduling conflicts
+    // Implementation would depend on your backend API
+    console.log('Bus conflict checking would be implemented here');
+  }
+</script>
+
+<style>
+  /* Form field styling */
+  input,
+  select {
+    width: 100%;
+    padding: 0.75rem;
+    border: 1px solid #d1d5db;
+    border-radius: 0.5rem;
+    transition: all 0.2s;
+  }
+
+  input:focus,
+  select:focus {
+    outline: none;
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+  }
+
+  input[type="radio"] {
+    width: auto;
+    margin-right: 0.5rem;
+  }
+
+  /* Utility classes */
+  .hidden {
+    display: none;
+  }
+
+  /* Responsive adjustments */
+  @media (max-width: 768px) {
+    .grid {
+      gap: 1rem;
+    }
+
+    .flex-col-mobile {
+      flex-direction: column;
+    }
+
+    .space-x-4>*+* {
+      margin-left: 0;
+      margin-top: 0.5rem;
+    }
+  }
+
+  /* Animation for calendar switching */
+  .calendar-transition {
+    transition: all 0.3s ease-in-out;
+  }
+
+  /* Custom scrollbar for selects */
+  select::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  select::-webkit-scrollbar-track {
+    background: #f1f1f1;
+    border-radius: 4px;
+  }
+
+  select::-webkit-scrollbar-thumb {
+    background: #888;
+    border-radius: 4px;
+  }
+
+  select::-webkit-scrollbar-thumb:hover {
+    background: #555;
+  }
+
+  /* Focus styles for accessibility */
+  *:focus-visible {
+    outline: 2px solid #3b82f6;
+    outline-offset: 2px;
+  }
+
+  /* Loading state */
+  .loading {
+    opacity: 0.6;
+    pointer-events: none;
+  }
+
+  /* Success/Error message styling */
+  .message {
+    padding: 1rem;
+    border-radius: 0.5rem;
+    margin-bottom: 1rem;
+    animation: fadeIn 0.3s ease-in-out;
+  }
+
+  .message.success {
+    background-color: #d1fae5;
+    border: 1px solid #34d399;
+    color: #065f46;
+  }
+
+  .message.error {
+    background-color: #fee2e2;
+    border: 1px solid #f87171;
+    color: #991b1b;
+  }
+
+  .message.info {
+    background-color: #dbeafe;
+    border: 1px solid #60a5fa;
+    color: #1e40af;
+  }
+
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+      transform: translateY(-10px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+</style>
+{% endblock %}
