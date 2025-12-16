@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+        .header { background: #28a745; color: white; padding: 20px; text-align: center; }
+        .content { padding: 20px; background: #f9f9f9; }
+        .refund-id { background: #e9ecef; padding: 10px; border-radius: 5px; font-family: monospace; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎉 Refund Processed Successfully!</h1>
+        </div>
+        
+        <div class="content">
+            <p>Dear {{ customer_name }},</p>
+            
+            <p>Good news! Your refund has been processed and the funds are on their way back to you.</p>
+            
+            <div style="background: white; padding: 15px; border-radius: 5px; margin: 20px 0; border-left: 4px solid #28a745;">
+                <h3>Transaction Details:</h3>
+                <p><strong>Refund Amount:</strong> <span style="font-size: 18px; font-weight: bold; color: #28a745;">{{ refund_amount }} ETB</span></p>
+                <p><strong>Ticket:</strong> #{{ ticket_id }}</p>
+                <p><strong>Stripe Refund ID:</strong> <span class="refund-id">{{ stripe_refund_id }}</span></p>
+                <p><strong>Processed Date:</strong> {{ processed_date }}</p>
+            </div>
+            
+            <p><strong>Important Information:</strong></p>
+            <ul>
+                <li>Refunds typically take <strong>5-10 business days</strong> to appear in your account</li>
+                <li>The refund will be sent to your original payment method</li>
+                <li>If you don't see the refund after 10 days, contact your bank</li>
+            </ul>
+            
+            <p>Thank you for choosing GoldenBus. We hope to serve you again soon!</p>
+        </div>
+        
+        <div class="footer" style="text-align: center; padding: 20px; color: #666; font-size: 12px;">
+            <p>GoldenBus &copy; {% now "Y" %}</p>
+            <p>Questions? Email us at support@goldenbus.com</p>
+        </div>
+    </div>
+</body>
+</html>

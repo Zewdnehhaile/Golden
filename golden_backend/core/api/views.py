@@ -1507,7 +1507,7 @@ def get_refund_options(request, ticket_id):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def request_refund(request):
-    """Submit a refund request - FIXED PERCENTAGES"""
+    """Submit a refund request - WITH TIME LOGIC & AUTO-PROCESSING"""
     try:
         data = request.data
         ticket_id = data.get('ticket_id')
@@ -1525,6 +1525,7 @@ def request_refund(request):
         
         # 2. Get ticket and validate ownership
         ticket = get_object_or_404(Ticket, pk=ticket_id)
+        schedule = ticket.schedule
         
         if ticket.customer != request.user:
             return Response({
@@ -1534,7 +1535,7 @@ def request_refund(request):
         
         # 3. Check if ticket is eligible for refund
         # Check if departure time has already passed
-        if ticket.schedule.departure_time <= timezone.now():
+        if schedule.departure_time <= timezone.now():
             return Response({
                 'success': False,
                 'message': 'Departure time has passed. Refunds are only available before departure.'
@@ -1562,12 +1563,7 @@ def request_refund(request):
                 'message': f'A refund request is already {existing_refund.status} for this ticket'
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # 5. Calculate refund amount with FIXED PERCENTAGES:
-        # - Medical emergencies: 90% refund (requires proof in notes)
-        # - Change of plans: 70% refund
-        # - Company cancelled: 100% refund (auto, not selectable by users)
-        # - Holiday period: 100% refund
-        
+        # 5. Calculate refund amount with TIME-BASED + FIXED RULES:
         # Get actual paid amount from Payment model
         try:
             payment = Payment.objects.filter(ticket=ticket).first()
@@ -1575,50 +1571,110 @@ def request_refund(request):
                 ticket_price = float(payment.amount)
                 print(f"💰 Using actual paid amount: {ticket_price} ETB")
             else:
-                ticket_price = float(ticket.schedule.price)
+                ticket_price = float(schedule.price)
                 print(f"💰 Using schedule price: {ticket_price} ETB (no payment found)")
         except:
-            ticket_price = float(ticket.schedule.price)
+            ticket_price = float(schedule.price)
             print(f"💰 Error getting payment, using schedule price: {ticket_price} ETB")
         
-        # Apply fixed percentage rules
-        if reason == 'medical' and notes:  # Medical with proof in notes
+        # Calculate time until departure
+        time_until_departure = schedule.departure_time - timezone.now()
+        hours_until_departure = time_until_departure.total_seconds() / 3600
+        print(f"💰 Time until departure: {hours_until_departure:.1f} hours")
+        
+        # Apply refund rules based on reason AND time
+        if reason == 'medical':
             refund_percentage = 90
+            status_val = 'pending'  # Medical needs staff review
+            final_status = 'pending'
+            print(f"💰 Medical refund: 90% (pending staff review)")
+            
         elif reason == 'company_cancelled':
             refund_percentage = 100
-        elif ticket.schedule.is_holiday_period:
+            status_val = 'approved'  # Auto-approve
+            final_status = 'processed'  # Auto-process immediately
+            print(f"💰 Company cancelled: 100% (auto-approved & auto-processed)")
+            
+        elif schedule.is_holiday_period:
             refund_percentage = 100
-        elif reason == 'change_of_plans':
-            refund_percentage = 70
-        elif reason == 'schedule_conflict':
-            refund_percentage = 70  # Same as change of plans
-        elif reason == 'other':
-            refund_percentage = 70  # Same as change of plans
+            status_val = 'approved'  # Auto-approve
+            final_status = 'processed'  # Auto-process immediately
+            print(f"💰 Holiday period: 100% (auto-approved & auto-processed)")
+            
+        elif reason in ['change_of_plans', 'schedule_conflict', 'other']:
+            # TIME-BASED RULES for standard refunds
+            if hours_until_departure > 6:
+                refund_percentage = 80  # >6 hours = 80%
+                print(f"💰 >6 hours until departure: 80% refund")
+            else:
+                refund_percentage = 50  # <6 hours = 50%
+                print(f"💰 <6 hours until departure: 50% refund")
+            status_val = 'approved'  # Auto-approve standard refunds
+            final_status = 'processed'  # Auto-process immediately
+            
         else:
             refund_percentage = 0
+            status_val = 'pending'
+            final_status = 'pending'
         
         refund_amount = ticket_price * (refund_percentage / 100)
         
-        # 6. Auto-approve all refunds
-        status_val = 'approved'
-        approved_amount = refund_amount
-        
-        # 7. Create refund request
+        # 6. Create refund request (initial status)
         refund_request = RefundRequest.objects.create(
             ticket=ticket,
             user=request.user,
             reason=reason,
             notes=notes,
-            status=status_val,
+            status=status_val,  # Initial: 'pending' or 'approved'
             requested_amount=refund_amount,
-            approved_amount=approved_amount,
+            approved_amount=refund_amount,  # Same as requested for all
             created_at=timezone.now(),
             refund_percentage=refund_percentage,
-            is_holiday_refund=ticket.schedule.is_holiday_period
+            is_holiday_refund=schedule.is_holiday_period,
+            hours_until_departure=hours_until_departure
         )
         
+        # 7. AUTO-PROCESS approved refunds (not medical)
+        stripe_refund_id = None
+        if final_status == 'processed':
+            try:
+                # Get original payment and Stripe intent
+                payment = Payment.objects.filter(ticket=ticket).first()
+                if payment and payment.stripe_transaction:
+                    payment_intent_id = payment.stripe_transaction.stripe_payment_intent_id
+                    amount_cents = int(refund_amount * 100)
+                    
+                    # Create Stripe refund
+                    stripe_refund = stripe.Refund.create(
+                        payment_intent=payment_intent_id,
+                        amount=amount_cents,
+                        reason='requested_by_customer',
+                        metadata={
+                            'refund_request_id': str(refund_request.id),
+                            'ticket_id': str(ticket.id),
+                            'reason': reason,
+                            'auto_processed': 'true'
+                        }
+                    )
+                    stripe_refund_id = stripe_refund.id
+                    
+                    # Update refund to processed
+                    refund_request.status = 'processed'
+                    refund_request.stripe_refund_id = stripe_refund_id
+                    refund_request.processed_at = timezone.now()
+                    refund_request.save()
+                    
+                    print(f"💰 AUTO-PROCESSED: Stripe refund created: {stripe_refund_id}")
+                else:
+                    print(f"💰 Warning: Could not auto-process, missing payment data")
+                    final_status = 'approved'  # Fallback to approved
+                    
+            except Exception as stripe_error:
+                print(f"💰 Stripe auto-process error: {stripe_error}")
+                final_status = 'approved'  # Fallback to approved
+        
         # 8. Update ticket refund status
-        ticket.refund_status = 'approved'
+        ticket.refund_status = final_status  # 'processed' or 'pending'
         ticket.refund_requested_at = timezone.now()
         ticket.save()
         
@@ -1626,27 +1682,106 @@ def request_refund(request):
         staff_users = User.objects.filter(user_type='staff')
         
         for staff_user in staff_users:
+            if final_status == 'pending':
+                title = 'Medical Refund Needs Review'
+                message = f'Medical refund requested for Ticket #{ticket_id}. Needs proof review.'
+                notification_type = 'refund_request'
+            elif final_status == 'processed':
+                title = 'Refund Auto-Processed'
+                message = f'Ticket #{ticket_id} refund auto-processed. Amount: {refund_amount} ETB.'
+                notification_type = 'refund_processed'
+            else:
+                title = 'Refund Approved'
+                message = f'Ticket #{ticket_id} refund approved. Amount: {refund_amount} ETB.'
+                notification_type = 'refund_approved'
+            
             Notification.objects.create(
                 user=staff_user,
-                notification_type='refund_request',
-                title='New Refund Request Approved',
-                message=f'Ticket #{ticket_id} refund approved for {request.user.email}. Amount: {refund_amount} ETB.',
+                notification_type=notification_type,
+                title=title,
+                message=message,
                 related_refund=refund_request,
                 is_read=False
             )
         
-        print(f"💰 Refund request created: ID {refund_request.id}, Amount: {refund_amount} ETB ({refund_percentage}%)")
+        print(f"💰 Refund request created: ID {refund_request.id}, Final Status: {final_status}, Amount: {refund_amount} ETB ({refund_percentage}%)")
         print(f"💰 Notifications sent to {staff_users.count()} staff members")
+        
+        # 10. Send email to customer based on final status
+        try:
+            from django.template.loader import render_to_string
+            
+            if final_status == 'pending':
+                email_subject = 'GoldenBus - Medical Refund Under Review'
+                email_template = 'email/refund_pending.html'
+                email_context = {
+                    'customer_name': f"{request.user.first_name} {request.user.last_name}".strip() or request.user.username,
+                    'ticket_id': ticket.id,
+                    'refund_amount': refund_amount,
+                    'refund_percentage': refund_percentage,
+                    'hours_until_departure': f"{hours_until_departure:.1f}",
+                }
+                plain_message = f"Your medical refund request for Ticket #{ticket.id} is under review.\nAmount: {refund_amount} ETB ({refund_percentage}%)\nDeparture in: {hours_until_departure:.1f} hours\nWe'll notify you once reviewed."
+            
+            elif final_status == 'processed':
+                email_subject = 'GoldenBus - Refund Processed Successfully'
+                email_template = 'email/refund_processed.html'
+                time_based_note = f">6 hours before departure" if hours_until_departure > 6 else f"<6 hours before departure"
+                if reason == 'company_cancelled':
+                    reason_display = 'Company Cancellation'
+                elif schedule.is_holiday_period:
+                    reason_display = 'Holiday Period'
+                else:
+                    reason_display = reason.replace('_', ' ').title()
+                
+                email_context = {
+                    'customer_name': f"{request.user.first_name} {request.user.last_name}".strip() or request.user.username,
+                    'ticket_id': ticket.id,
+                    'refund_amount': refund_amount,
+                    'refund_percentage': refund_percentage,
+                    'reason': reason_display,
+                    'stripe_refund_id': stripe_refund_id or 'Auto-processed',
+                    'processed_date': timezone.now().strftime("%B %d, %Y"),
+                    'time_based_note': time_based_note if reason in ['change_of_plans', 'schedule_conflict', 'other'] else None,
+                }
+                plain_message = f"Your refund has been processed successfully!\nAmount: {refund_amount} ETB ({refund_percentage}%)\nRefund ID: {stripe_refund_id or 'Auto-processed'}\nMoney will appear in 5-10 business days."
+            
+            else:  # approved (fallback)
+                email_subject = 'GoldenBus - Refund Approved'
+                email_template = 'email/refund_approved.html'
+                email_context = {
+                    'customer_name': f"{request.user.first_name} {request.user.last_name}".strip() or request.user.username,
+                    'ticket_id': ticket.id,
+                    'refund_amount': refund_amount,
+                    'refund_percentage': refund_percentage,
+                }
+                plain_message = f"Your refund request for Ticket #{ticket.id} has been approved!\nAmount: {refund_amount} ETB ({refund_percentage}%)\nWill be processed shortly."
+            
+            html_message = render_to_string(email_template, email_context)
+            
+            send_mail(
+                subject=email_subject,
+                message=plain_message,
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[request.user.email],
+                html_message=html_message,
+                fail_silently=True,
+            )
+            print(f"💰 Email sent to customer: {request.user.email}")
+        except Exception as e:
+            print(f"💰 Email error: {e}")
         
         return Response({
             'success': True,
-            'message': 'Refund request submitted and approved',
+            'message': f'Refund request submitted and {final_status}',
             'refund_request_id': refund_request.id,
-            'status': status_val,
+            'status': final_status,
             'refund_amount': refund_amount,
             'refund_percentage': refund_percentage,
+            'hours_until_departure': hours_until_departure,
             'ticket_id': ticket.id,
-            'seat': ticket.seat_number
+            'seat': ticket.seat_number,
+            'stripe_refund_id': stripe_refund_id,
         }, status=status.HTTP_201_CREATED)
         
     except Exception as e:
@@ -1656,8 +1791,7 @@ def request_refund(request):
         return Response({
             'success': False,
             'message': str(e)
-        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)      
 # ==================== CANCEL BOOKING VIEW ====================
 @csrf_exempt
 @api_view(['POST'])

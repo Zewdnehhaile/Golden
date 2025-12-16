@@ -220,20 +220,38 @@ def notification_list(request):
 @staff_required
 def refund_management(request):
     """Staff dashboard to manage refund requests"""
-    refunds = RefundRequest.objects.select_related(
-        'ticket', 'ticket__schedule', 'ticket__customer', 'user'
-    ).order_by('-created_at')
+    # Separate queries for different sections
+    pending_refunds = RefundRequest.objects.filter(
+        status='pending'
+    ).select_related('ticket', 'ticket__schedule', 'ticket__customer', 'user').order_by('-created_at')
     
-    # Filter by status if provided
+    processed_refunds = RefundRequest.objects.filter(
+        status='processed'
+    ).select_related('ticket', 'ticket__schedule', 'ticket__customer', 'user').order_by('-created_at')
+    
+    # Filter by status if provided (for backward compatibility)
     status_filter = request.GET.get('status')
     if status_filter:
-        refunds = refunds.filter(status=status_filter)
+        if status_filter == 'pending':
+            refunds = pending_refunds
+        elif status_filter == 'processed':
+            refunds = processed_refunds
+        else:
+            refunds = RefundRequest.objects.filter(
+                status=status_filter
+            ).select_related('ticket', 'ticket__schedule', 'ticket__customer', 'user').order_by('-created_at')
+        
+        return render(request, 'staff_dashboard/refunds/list.html', {
+            'refunds': refunds,
+            'status_filter': status_filter
+        })
     
     return render(request, 'staff_dashboard/refunds/list.html', {
-        'refunds': refunds,
-        'status_filter': status_filter
+        'pending_refunds': pending_refunds,
+        'processed_refunds': processed_refunds,
+        'show_sections': True,  # Flag to show sectioned view
     })
-    
+
 # Process Refund View
 @staff_required
 def process_refund(request, refund_id):
@@ -298,16 +316,30 @@ def process_refund(request, refund_id):
         ticket.refund_status = 'processed'
         ticket.save()
         
-        # 8. Send email to customer
+        # 8. Send HTML email to customer
         try:
+            from django.template.loader import render_to_string
+            
+            context = {
+                'customer_name': f"{refund.user.first_name} {refund.user.last_name}".strip() or refund.user.username,
+                'refund_amount': refund.approved_amount,
+                'ticket_id': ticket.id,
+                'stripe_refund_id': stripe_refund.id,
+                'processed_date': timezone.now().strftime("%B %d, %Y"),
+            }
+            
+            html_message = render_to_string('email/refund_processed.html', context)
+            plain_message = f'Your refund of {refund.approved_amount} ETB has been processed.\nRefund ID: {stripe_refund.id}\nIt may take 5-10 business days to appear in your account.\n\nThank you for choosing GoldenBus.'
+            
             send_mail(
                 subject='GoldenBus - Refund Processed',
-                message=f'Your refund of {refund.approved_amount} ETB has been processed.\nRefund ID: {stripe_refund.id}\nIt may take 5-10 business days to appear in your account.',
+                message=plain_message,
                 from_email=settings.DEFAULT_FROM_EMAIL,
                 recipient_list=[refund.user.email],
+                html_message=html_message,
                 fail_silently=True,
             )
-            print(f"💰 Email sent to {refund.user.email}")
+            print(f"💰 HTML email sent to {refund.user.email}")
         except Exception as email_error:
             print(f"💰 Email error: {email_error}")
         

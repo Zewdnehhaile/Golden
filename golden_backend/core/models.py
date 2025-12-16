@@ -380,6 +380,8 @@ class RefundRequest(models.Model):
     # Request details
     requested_amount = models.DecimalField(max_digits=10, decimal_places=2)
     approved_amount = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    hours_until_departure = models.FloatField(null=True, blank=True, 
+                                            help_text='Hours until departure at request time')
     # Stripe integration
     stripe_refund_id = models.CharField(max_length=100, blank=True, null=True, 
                                         help_text='Stripe Refund ID')
