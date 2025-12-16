@@ -3,7 +3,7 @@ import React from 'react';
 import { Elements } from '@stripe/react-stripe-js';
 import { useStripeApp } from '../context/StripeContext';
 import StripePayment from './StripePayment';
-
+console.log('🔧 StripePaymentWrapper - Stripe available globally?', typeof window.Stripe);
 const StripePaymentWrapper = ({ clientSecret, onSuccess, onError }) => {
   // Use the custom hook
   const { stripePromise } = useStripeApp();

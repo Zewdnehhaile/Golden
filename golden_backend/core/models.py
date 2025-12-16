@@ -382,13 +382,41 @@ class RefundRequest(models.Model):
     approved_amount = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     hours_until_departure = models.FloatField(null=True, blank=True, 
                                             help_text='Hours until departure at request time')
-    # Stripe integration
-    stripe_refund_id = models.CharField(max_length=100, blank=True, null=True, 
-                                        help_text='Stripe Refund ID')
-    processed_at = models.DateTimeField(null=True, blank=True)
-
-    def is_processed(self):
-        return self.status == 'processed' and bool(self.stripe_refund_id)
+    
+    # Medical proof fields
+    medical_certificate = models.FileField(
+        upload_to='medical_certificates/%Y/%m/%d/', 
+        null=True, 
+        blank=True,
+        help_text='Medical certificate from doctor/hospital'
+    )
+    
+    id_proof_front = models.FileField(
+        upload_to='id_proofs/%Y/%m/%d/', 
+        null=True, 
+        blank=True,
+        help_text='ID Proof Front Side (National ID/Passport/Driver License)'
+    )
+    
+    id_proof_back = models.FileField(
+        upload_to='id_proofs/%Y/%m/%d/', 
+        null=True, 
+        blank=True,
+        help_text='ID Proof Back Side (for National ID only)'
+    )
+    
+    id_proof_type = models.CharField(
+        max_length=20, 
+        choices=[
+            ('national_id', 'National ID'),
+            ('passport', 'Passport'),
+            ('drivers_license', 'Driver\'s License'),
+        ],
+        null=True, 
+        blank=True,
+        help_text='Type of ID document provided'
+    )
+    
     # Status tracking
     status = models.CharField(
         max_length=20,
@@ -427,6 +455,7 @@ class RefundRequest(models.Model):
         default=0,
         help_text="Percentage refunded (80% or 50% based on holiday rules)"
     )
+    
     # Stripe integration
     stripe_refund_id = models.CharField(max_length=100, blank=True)
     stripe_fee = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
@@ -468,9 +497,11 @@ class RefundRequest(models.Model):
         if self.reason == 'holiday_period' or schedule.is_holiday_period:
             return ticket_price
         
-        # Medical emergency (with proof) = 100% refund
-        if self.reason == 'medical' and self.notes:  # Assuming notes contain proof
-            return ticket_price
+        # Medical emergency = 90% refund (requires medical certificate + ID proof)
+        if self.reason == 'medical':
+            if self.medical_certificate and self.id_proof_front:
+                return ticket_price * 0.90  # 90% refund with proof
+            return ticket_price * 0.50  # 50% without proof (fallback)
         
         # Standard refund rules
         if hours_before > 6:
@@ -479,6 +510,63 @@ class RefundRequest(models.Model):
             return ticket_price * 0.50  # 50% refund
         else:
             return 0  # No refund after departure
+    
+    def get_required_documents(self):
+        """Get list of required documents based on reason"""
+        if self.reason == 'medical':
+            docs = ['Medical Certificate']
+            if self.id_proof_type == 'national_id':
+                docs.append('National ID Front Side')
+                docs.append('National ID Back Side')
+            elif self.id_proof_type:
+                docs.append(f'{self.get_id_proof_type_display()} Document')
+            return docs
+        return []
+    
+    def is_processed(self):
+        return self.status == 'processed' and bool(self.stripe_refund_id)
+    
+    def has_complete_medical_proof(self):
+        """Check if medical refund has all required documents"""
+        if self.reason != 'medical':
+            return False
+        
+        # Must have medical certificate
+        if not self.medical_certificate:
+            return False
+        
+        # Must have ID proof
+        if not self.id_proof_front or not self.id_proof_type:
+            return False
+        
+        # National ID requires both sides
+        if self.id_proof_type == 'national_id' and not self.id_proof_back:
+            return False
+        
+        return True
+    
+    def get_proof_files(self):
+        """Get all proof files as list"""
+        files = []
+        if self.medical_certificate:
+            files.append({
+                'type': 'Medical Certificate',
+                'file': self.medical_certificate,
+                'url': self.medical_certificate.url if self.medical_certificate else None
+            })
+        if self.id_proof_front:
+            files.append({
+                'type': f'{self.get_id_proof_type_display()} Front',
+                'file': self.id_proof_front,
+                'url': self.id_proof_front.url if self.id_proof_front else None
+            })
+        if self.id_proof_back:
+            files.append({
+                'type': f'{self.get_id_proof_type_display()} Back',
+                'file': self.id_proof_back,
+                'url': self.id_proof_back.url if self.id_proof_back else None
+            })
+        return files
         
 # ========== NOTIFICATION MODEL ==========
 class Notification(models.Model):

@@ -301,53 +301,95 @@ const MyBookings = () => {
     try {
       console.log("📤 Submitting refund request...");
 
-      const response = await fetch('http://localhost:8000/api/request-refund/', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Token ${token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          ticket_id: selectedTicket.id,
-          reason: selectedReason,
-          notes: `Refund requested from MyBookings page. Expected: ${selectedOption.amount} ETB (${selectedOption.percentage}%)`,
-          proof_uploaded: selectedOption.requires_proof || false
-        })
-      });
+      // Check if medical refund (requires proof upload)
+      const isMedicalRefund = selectedReason === 'medical';
 
-      const data = await response.json();
+      if (isMedicalRefund) {
+        // For medical refunds, we need file upload
+        // You'll need to add a file input in your modal
+        const proofFile = document.getElementById('proofFileInput')?.files[0];
+        const proofType = document.getElementById('proofTypeSelect')?.value;
 
-      if (response.ok) {
-        console.log("✅ Refund request submitted:", data);
+        if (!proofFile || !proofType) {
+          alert('Medical refund requires proof document and type selection');
+          setRefundLoading(false);
+          return;
+        }
 
-        // Store success data and show success modal
-        setRefundSuccessData({
-          ...data,
-          ticketId: selectedTicket.id,
-          seat: selectedTicket.seat_display,
-          amount: selectedOption.amount,
-          percentage: selectedOption.percentage
+        // Use FormData for file upload
+        const formData = new FormData();
+        formData.append('ticket_id', selectedTicket.id);
+        formData.append('reason', selectedReason);
+        formData.append('notes', `Medical refund with ${idProofType} proof`);
+        formData.append('id_proof_type', idProofType);
+        formData.append('medical_certificate', medicalCertificate);
+        formData.append('id_proof_front', idProofFront);
+
+        if (idProofType === 'national_id' && idProofBack) {
+          formData.append('id_proof_back', idProofBack);
+        }
+
+        const response = await fetch('http://localhost:8000/api/request-refund/', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Token ${token}`,
+            // NO Content-Type header for FormData - browser sets it automatically
+          },
+          body: formData
         });
 
-        // Close refund modal
-        setShowRefundModal(false);
-        setSelectedTicket(null);
-        setRefundOptions([]);
-        setSelectedReason('');
+        const data = await response.json();
 
-        // Show success modal
-        setShowSuccessModal(true);
+        if (response.ok) {
+          console.log("✅ Medical refund request submitted:", data);
+          // ... success handling (same as below)
+        } else {
+          // ... error handling
+        }
 
       } else {
-        console.error('❌ Failed to submit refund request:', data);
+        // For non-medical refunds, use JSON (original way)
+        const response = await fetch('http://localhost:8000/api/request-refund/', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Token ${token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            ticket_id: selectedTicket.id,
+            reason: selectedReason,
+            notes: `Refund requested from MyBookings page. Expected: ${selectedOption.amount} ETB (${selectedOption.percentage}%)`
+          })
+        });
 
-        // Show error in a nice way
-        if (data.message && data.message.includes('already requested')) {
-          alert(`⚠️ Refund Already Requested\n\nA refund request for this ticket is already pending review.`);
+        const data = await response.json();
+
+        if (response.ok) {
+          console.log("✅ Refund request submitted:", data);
+          // ... success handling
         } else {
-          alert(`Failed to submit refund request: ${data.message || 'Unknown error'}`);
+          // ... error handling
         }
       }
+
+      // Store success data and show success modal (common for both)
+      setRefundSuccessData({
+        ...data,
+        ticketId: selectedTicket.id,
+        seat: selectedTicket.seat_display,
+        amount: selectedOption.amount,
+        percentage: selectedOption.percentage
+      });
+
+      // Close refund modal
+      setShowRefundModal(false);
+      setSelectedTicket(null);
+      setRefundOptions([]);
+      setSelectedReason('');
+
+      // Show success modal
+      setShowSuccessModal(true);
+
     } catch (error) {
       console.error('❌ Error submitting refund request:', error);
       alert('Error submitting refund request. Please try again.');
@@ -567,7 +609,7 @@ const MyBookings = () => {
             ) : null}
 
             <p className="text-blue-300 mt-2">
-              Need to check status? Contact support@goldenbus.com
+              Need to check status? Contact busgolden@gmail.com
             </p>
           </div>
         </div>
@@ -964,11 +1006,256 @@ const MyBookings = () => {
                     </div>
                   </div>
                   {selectedReason === 'medical' && (
-                    <div className="bg-yellow-900/30 border border-yellow-700 rounded-lg p-3">
-                      <p className="text-yellow-300 text-sm">
-                        ⚠️ <span className="font-medium">Important:</span> Medical refunds require proof.
-                        Please have your medical documents ready for verification.
-                      </p>
+                    <div className="mt-4 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+                      <div className="flex items-center mb-3">
+                        <i className="fas fa-file-medical-alt text-yellow-600 mr-2"></i>
+                        <h4 className="text-yellow-800 font-medium">Medical Proof Required (2-3 Documents)</h4>
+                      </div>
+
+                      {/* Document 1: Medical Certificate (REQUIRED) */}
+                      <div className="mb-4">
+                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                          <span className="text-red-500">*</span> 1. Medical Certificate
+                        </label>
+                        <div className="flex items-center justify-center w-full">
+                          <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-gray-300 border-dashed rounded-lg cursor-pointer bg-gray-50 hover:bg-gray-100">
+                            <div className="flex flex-col items-center justify-center pt-5 pb-6">
+                              <i className="fas fa-file-medical text-gray-400 text-2xl mb-2"></i>
+                              <p className="mb-1 text-sm text-gray-500">
+                                <span className="font-semibold">Click to upload</span> or drag and drop
+                              </p>
+                              <p className="text-xs text-gray-500">PDF, JPG, PNG, DOC (Max 5MB)</p>
+                            </div>
+                            <input
+                              type="file"
+                              className="hidden"
+                              onChange={(e) => setMedicalCertificate(e.target.files[0])}
+                              accept=".pdf,.jpg,.jpeg,.png,.gif,.doc,.docx"
+                              required
+                            />
+                          </label>
+                        </div>
+
+                        {medicalCertificate && (
+                          <div className="mt-2 p-2 bg-green-50 border border-green-200 rounded">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center">
+                                <i className="fas fa-check-circle text-green-500 mr-2"></i>
+                                <div>
+                                  <span className="text-sm font-medium text-green-700">
+                                    {medicalCertificate.name}
+                                  </span>
+                                  <p className="text-xs text-green-600">
+                                    {Math.round(medicalCertificate.size / 1024)} KB • Medical Certificate
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setMedicalCertificate(null)}
+                                className="text-red-500 hover:text-red-700"
+                              >
+                                <i className="fas fa-times"></i>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Document 2: ID Proof Type Selection */}
+                      <div className="mb-3">
+                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                          <span className="text-red-500">*</span> 2. Select ID Type
+                        </label>
+                        <div className="grid grid-cols-3 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIdProofType('national_id');
+                              setIdProofFront(null);
+                              setIdProofBack(null);
+                            }}
+                            className={`p-3 border rounded-lg text-center ${idProofType === 'national_id' ? 'border-blue-500 bg-blue-50' : 'border-gray-300'}`}
+                          >
+                            <i className="fas fa-id-card text-lg mb-1"></i>
+                            <p className="text-sm font-medium">National ID</p>
+                            <p className="text-xs text-gray-500">Front & Back</p>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIdProofType('passport');
+                              setIdProofFront(null);
+                              setIdProofBack(null);
+                            }}
+                            className={`p-3 border rounded-lg text-center ${idProofType === 'passport' ? 'border-blue-500 bg-blue-50' : 'border-gray-300'}`}
+                          >
+                            <i className="fas fa-passport text-lg mb-1"></i>
+                            <p className="text-sm font-medium">Passport</p>
+                            <p className="text-xs text-gray-500">Main Page</p>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIdProofType('drivers_license');
+                              setIdProofFront(null);
+                              setIdProofBack(null);
+                            }}
+                            className={`p-3 border rounded-lg text-center ${idProofType === 'drivers_license' ? 'border-blue-500 bg-blue-50' : 'border-gray-300'}`}
+                          >
+                            <i className="fas fa-id-card-alt text-lg mb-1"></i>
+                            <p className="text-sm font-medium">Driver's License</p>
+                            <p className="text-xs text-gray-500">Front Only</p>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Document 3: ID Proof Uploads (Conditional) */}
+                      {idProofType && (
+                        <div className="mb-4">
+                          <label className="block text-sm font-medium text-gray-700 mb-1">
+                            <span className="text-red-500">*</span> 3. Upload {idProofType === 'national_id' ? 'National ID' : idProofType.replace('_', ' ').toUpperCase()}
+                          </label>
+
+                          {idProofType === 'national_id' ? (
+                            <div className="space-y-3">
+                              {/* Front Side */}
+                              <div>
+                                <label className="block text-xs font-medium text-gray-600 mb-1">
+                                  Front Side
+                                </label>
+                                <div className="flex items-center justify-center w-full">
+                                  <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-gray-300 border-dashed rounded-lg cursor-pointer bg-gray-50 hover:bg-gray-100">
+                                    <div className="flex flex-col items-center justify-center pt-3 pb-4">
+                                      <i className="fas fa-id-card text-gray-400 mb-1"></i>
+                                      <p className="text-xs text-gray-500">Front of National ID</p>
+                                    </div>
+                                    <input
+                                      type="file"
+                                      className="hidden"
+                                      onChange={(e) => setIdProofFront(e.target.files[0])}
+                                      accept=".jpg,.jpeg,.png,.pdf"
+                                      required
+                                    />
+                                  </label>
+                                </div>
+                                {idProofFront && (
+                                  <div className="mt-1 p-2 bg-blue-50 border border-blue-200 rounded">
+                                    <div className="flex items-center justify-between">
+                                      <div className="flex items-center">
+                                        <i className="fas fa-check text-blue-500 mr-2"></i>
+                                        <span className="text-xs text-blue-700">{idProofFront.name}</span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Back Side */}
+                              <div>
+                                <label className="block text-xs font-medium text-gray-600 mb-1">
+                                  Back Side
+                                </label>
+                                <div className="flex items-center justify-center w-full">
+                                  <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-gray-300 border-dashed rounded-lg cursor-pointer bg-gray-50 hover:bg-gray-100">
+                                    <div className="flex flex-col items-center justify-center pt-3 pb-4">
+                                      <i className="fas fa-id-card text-gray-400 mb-1"></i>
+                                      <p className="text-xs text-gray-500">Back of National ID</p>
+                                    </div>
+                                    <input
+                                      type="file"
+                                      className="hidden"
+                                      onChange={(e) => setIdProofBack(e.target.files[0])}
+                                      accept=".jpg,.jpeg,.png,.pdf"
+                                      required
+                                    />
+                                  </label>
+                                </div>
+                                {idProofBack && (
+                                  <div className="mt-1 p-2 bg-blue-50 border border-blue-200 rounded">
+                                    <div className="flex items-center justify-between">
+                                      <div className="flex items-center">
+                                        <i className="fas fa-check text-blue-500 mr-2"></i>
+                                        <span className="text-xs text-blue-700">{idProofBack.name}</span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <div>
+                              <div className="flex items-center justify-center w-full">
+                                <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-gray-300 border-dashed rounded-lg cursor-pointer bg-gray-50 hover:bg-gray-100">
+                                  <div className="flex flex-col items-center justify-center pt-3 pb-4">
+                                    <i className="fas fa-id-card text-gray-400 mb-1"></i>
+                                    <p className="text-xs text-gray-500">
+                                      {idProofType === 'passport' ? 'Passport Main Page' : "Driver's License"}
+                                    </p>
+                                  </div>
+                                  <input
+                                    type="file"
+                                    className="hidden"
+                                    onChange={(e) => setIdProofFront(e.target.files[0])}
+                                    accept=".jpg,.jpeg,.png,.pdf"
+                                    required
+                                  />
+                                </label>
+                              </div>
+                              {idProofFront && (
+                                <div className="mt-2 p-2 bg-green-50 border border-green-200 rounded">
+                                  <div className="flex items-center justify-between">
+                                    <div className="flex items-center">
+                                      <i className="fas fa-check-circle text-green-500 mr-2"></i>
+                                      <div>
+                                        <span className="text-sm font-medium text-green-700">
+                                          {idProofFront.name}
+                                        </span>
+                                        <p className="text-xs text-green-600">
+                                          {Math.round(idProofFront.size / 1024)} KB • {idProofType.replace('_', ' ').toUpperCase()}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => setIdProofFront(null)}
+                                      className="text-red-500 hover:text-red-700"
+                                    >
+                                      <i className="fas fa-times"></i>
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Requirements summary */}
+                      <div className="p-3 bg-gray-50 rounded border border-gray-200">
+                        <p className="text-xs text-gray-600 mb-1">
+                          <i className="fas fa-info-circle text-blue-500 mr-1"></i>
+                          <strong>Required for medical refund:</strong>
+                        </p>
+                        <ul className="text-xs text-gray-600 space-y-1">
+                          <li className="flex items-center">
+                            <i className="fas fa-check text-green-500 mr-2 text-xs"></i>
+                            Medical certificate from doctor/hospital
+                          </li>
+                          <li className="flex items-center">
+                            <i className="fas fa-check text-green-500 mr-2 text-xs"></i>
+                            Valid ID proof (National ID, Passport, or Driver's License)
+                          </li>
+                          {idProofType === 'national_id' && (
+                            <li className="flex items-center">
+                              <i className="fas fa-check text-green-500 mr-2 text-xs"></i>
+                              National ID requires both front and back sides
+                            </li>
+                          )}
+                        </ul>
+                      </div>
                     </div>
                   )}
                   <div className="flex space-x-3 pt-4">

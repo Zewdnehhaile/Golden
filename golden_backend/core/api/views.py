@@ -2,6 +2,7 @@ import json
 import stripe
 import secrets
 import string
+import os
 from core.models import StripeTransaction
 from core.models import Merchant
 from django.conf import settings
@@ -1507,14 +1508,31 @@ def get_refund_options(request, ticket_id):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def request_refund(request):
-    """Submit a refund request - WITH TIME LOGIC & AUTO-PROCESSING"""
+    """Submit a refund request - WITH MULTIPLE FILE UPLOADS"""
     try:
-        data = request.data
+        print(f"💰 REFUND REQUEST: Content-Type: {request.content_type}")
+        
+        # Handle both JSON and FormData
+        if 'multipart/form-data' in request.content_type or 'form-data' in request.content_type:
+            data = request.POST
+            files = request.FILES
+            print(f"💰 FormData mode - Files: {list(files.keys())}")
+        else:
+            # Handle JSON (for backward compatibility)
+            try:
+                import json
+                data = json.loads(request.body)
+                files = {}
+            except:
+                data = {}
+                files = {}
+            print(f"💰 JSON mode")
+        
         ticket_id = data.get('ticket_id')
         reason = data.get('reason', 'change_of_plans')
         notes = data.get('notes', '')
         
-        print(f"💰 REFUND REQUEST: User {request.user.id}, Ticket {ticket_id}, Reason {reason}")
+        print(f"💰 User {request.user.id}, Ticket {ticket_id}, Reason {reason}")
         
         # 1. Validate required fields
         if not ticket_id:
@@ -1534,21 +1552,18 @@ def request_refund(request):
             }, status=status.HTTP_403_FORBIDDEN)
         
         # 3. Check if ticket is eligible for refund
-        # Check if departure time has already passed
         if schedule.departure_time <= timezone.now():
             return Response({
                 'success': False,
                 'message': 'Departure time has passed. Refunds are only available before departure.'
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # Check ticket type
         if ticket.ticket_type == 'non_refundable':
             return Response({
                 'success': False, 
                 'message': 'Non-refundable tickets cannot be refunded'
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # Check if already refunded
         if ticket.refund_status in ['processed', 'approved']:
             return Response({
                 'success': False,
@@ -1563,8 +1578,67 @@ def request_refund(request):
                 'message': f'A refund request is already {existing_refund.status} for this ticket'
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # 5. Calculate refund amount with TIME-BASED + FIXED RULES:
-        # Get actual paid amount from Payment model
+        # 5. MEDICAL SPECIFIC VALIDATION
+        if reason == 'medical':
+            # Get files from FormData
+            medical_certificate = files.get('medical_certificate')
+            id_proof_front = files.get('id_proof_front')
+            id_proof_back = files.get('id_proof_back')
+            id_proof_type = data.get('id_proof_type')
+            
+            print(f"💰 Medical files - Certificate: {medical_certificate}, ID Front: {id_proof_front}, ID Back: {id_proof_back}, Type: {id_proof_type}")
+            
+            # Validate medical certificate
+            if not medical_certificate:
+                return Response({
+                    'success': False,
+                    'message': 'Medical certificate is required from doctor/hospital'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Validate ID proof
+            if not id_proof_type:
+                return Response({
+                    'success': False,
+                    'message': 'Please select ID type (National ID, Passport, or Driver\'s License)'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if not id_proof_front:
+                return Response({
+                    'success': False,
+                    'message': f'{id_proof_type.replace("_", " ").title()} document is required'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # National ID requires both sides
+            if id_proof_type == 'national_id' and not id_proof_back:
+                return Response({
+                    'success': False,
+                    'message': 'National ID requires both front and back sides'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Validate file types
+            allowed_extensions = ['.pdf', '.jpg', '.jpeg', '.png', '.gif', '.doc', '.docx']
+            
+            for file_name, file_obj in [('Medical Certificate', medical_certificate), 
+                                       ('ID Front', id_proof_front), 
+                                       ('ID Back', id_proof_back)]:
+                if file_obj:
+                    file_ext = os.path.splitext(file_obj.name)[1].lower()
+                    if file_ext not in allowed_extensions:
+                        return Response({
+                            'success': False,
+                            'message': f'{file_name} file type not allowed. Allowed: {", ".join(allowed_extensions)}'
+                        }, status=status.HTTP_400_BAD_REQUEST)
+                    
+                    # Validate file size (max 5MB)
+                    if file_obj.size > 5 * 1024 * 1024:
+                        return Response({
+                            'success': False,
+                            'message': f'{file_name} too large. Maximum size is 5MB'
+                        }, status=status.HTTP_400_BAD_REQUEST)
+            
+            print(f"💰 Medical proof validated successfully")
+        
+        # 6. Calculate refund amount
         try:
             payment = Payment.objects.filter(ticket=ticket).first()
             if payment:
@@ -1582,7 +1656,7 @@ def request_refund(request):
         hours_until_departure = time_until_departure.total_seconds() / 3600
         print(f"💰 Time until departure: {hours_until_departure:.1f} hours")
         
-        # Apply refund rules based on reason AND time
+        # Apply refund rules
         if reason == 'medical':
             refund_percentage = 90
             status_val = 'pending'  # Medical needs staff review
@@ -1591,26 +1665,25 @@ def request_refund(request):
             
         elif reason == 'company_cancelled':
             refund_percentage = 100
-            status_val = 'approved'  # Auto-approve
-            final_status = 'processed'  # Auto-process immediately
+            status_val = 'approved'
+            final_status = 'processed'
             print(f"💰 Company cancelled: 100% (auto-approved & auto-processed)")
             
         elif schedule.is_holiday_period:
             refund_percentage = 100
-            status_val = 'approved'  # Auto-approve
-            final_status = 'processed'  # Auto-process immediately
+            status_val = 'approved'
+            final_status = 'processed'
             print(f"💰 Holiday period: 100% (auto-approved & auto-processed)")
             
         elif reason in ['change_of_plans', 'schedule_conflict', 'other']:
-            # TIME-BASED RULES for standard refunds
             if hours_until_departure > 6:
-                refund_percentage = 80  # >6 hours = 80%
+                refund_percentage = 80
                 print(f"💰 >6 hours until departure: 80% refund")
             else:
-                refund_percentage = 50  # <6 hours = 50%
+                refund_percentage = 50
                 print(f"💰 <6 hours until departure: 50% refund")
-            status_val = 'approved'  # Auto-approve standard refunds
-            final_status = 'processed'  # Auto-process immediately
+            status_val = 'approved'
+            final_status = 'processed'
             
         else:
             refund_percentage = 0
@@ -1619,32 +1692,55 @@ def request_refund(request):
         
         refund_amount = ticket_price * (refund_percentage / 100)
         
-        # 6. Create refund request (initial status)
+        # 7. Create refund request
         refund_request = RefundRequest.objects.create(
             ticket=ticket,
             user=request.user,
             reason=reason,
             notes=notes,
-            status=status_val,  # Initial: 'pending' or 'approved'
+            status=status_val,
             requested_amount=refund_amount,
-            approved_amount=refund_amount,  # Same as requested for all
+            approved_amount=refund_amount,
             created_at=timezone.now(),
             refund_percentage=refund_percentage,
             is_holiday_refund=schedule.is_holiday_period,
-            hours_until_departure=hours_until_departure
+            hours_until_departure=hours_until_departure,
+            id_proof_type=data.get('id_proof_type') if reason == 'medical' else None,
         )
         
-        # 7. AUTO-PROCESS approved refunds (not medical)
+        # 8. Save medical proof files
+        if reason == 'medical':
+            import uuid
+            
+            # Save medical certificate
+            if medical_certificate:
+                filename = f"medical_cert_{uuid.uuid4().hex[:8]}_{medical_certificate.name}"
+                refund_request.medical_certificate.save(filename, medical_certificate)
+                print(f"💰 Medical certificate saved: {filename}")
+            
+            # Save ID proof front
+            if id_proof_front:
+                filename = f"id_front_{uuid.uuid4().hex[:8]}_{id_proof_front.name}"
+                refund_request.id_proof_front.save(filename, id_proof_front)
+                print(f"💰 ID front saved: {filename}")
+            
+            # Save ID proof back (if National ID)
+            if id_proof_back and id_proof_type == 'national_id':
+                filename = f"id_back_{uuid.uuid4().hex[:8]}_{id_proof_back.name}"
+                refund_request.id_proof_back.save(filename, id_proof_back)
+                print(f"💰 ID back saved: {filename}")
+            
+            refund_request.save()
+        
+        # 9. AUTO-PROCESS approved refunds
         stripe_refund_id = None
         if final_status == 'processed':
             try:
-                # Get original payment and Stripe intent
                 payment = Payment.objects.filter(ticket=ticket).first()
                 if payment and payment.stripe_transaction:
                     payment_intent_id = payment.stripe_transaction.stripe_payment_intent_id
                     amount_cents = int(refund_amount * 100)
                     
-                    # Create Stripe refund
                     stripe_refund = stripe.Refund.create(
                         payment_intent=payment_intent_id,
                         amount=amount_cents,
@@ -1658,7 +1754,6 @@ def request_refund(request):
                     )
                     stripe_refund_id = stripe_refund.id
                     
-                    # Update refund to processed
                     refund_request.status = 'processed'
                     refund_request.stripe_refund_id = stripe_refund_id
                     refund_request.processed_at = timezone.now()
@@ -1667,24 +1762,24 @@ def request_refund(request):
                     print(f"💰 AUTO-PROCESSED: Stripe refund created: {stripe_refund_id}")
                 else:
                     print(f"💰 Warning: Could not auto-process, missing payment data")
-                    final_status = 'approved'  # Fallback to approved
+                    final_status = 'approved'
                     
             except Exception as stripe_error:
                 print(f"💰 Stripe auto-process error: {stripe_error}")
-                final_status = 'approved'  # Fallback to approved
+                final_status = 'approved'
         
-        # 8. Update ticket refund status
-        ticket.refund_status = final_status  # 'processed' or 'pending'
+        # 10. Update ticket
+        ticket.refund_status = final_status
         ticket.refund_requested_at = timezone.now()
         ticket.save()
         
-        # 9. Create notifications for ALL staff users
+        # 11. Create notifications
         staff_users = User.objects.filter(user_type='staff')
         
         for staff_user in staff_users:
             if final_status == 'pending':
                 title = 'Medical Refund Needs Review'
-                message = f'Medical refund requested for Ticket #{ticket_id}. Needs proof review.'
+                message = f'Medical refund with documents uploaded for Ticket #{ticket_id}.'
                 notification_type = 'refund_request'
             elif final_status == 'processed':
                 title = 'Refund Auto-Processed'
@@ -1705,9 +1800,8 @@ def request_refund(request):
             )
         
         print(f"💰 Refund request created: ID {refund_request.id}, Final Status: {final_status}, Amount: {refund_amount} ETB ({refund_percentage}%)")
-        print(f"💰 Notifications sent to {staff_users.count()} staff members")
         
-        # 10. Send email to customer based on final status
+        # 12. Send email
         try:
             from django.template.loader import render_to_string
             
@@ -1719,20 +1813,14 @@ def request_refund(request):
                     'ticket_id': ticket.id,
                     'refund_amount': refund_amount,
                     'refund_percentage': refund_percentage,
-                    'hours_until_departure': f"{hours_until_departure:.1f}",
+                    'documents_uploaded': True,
                 }
-                plain_message = f"Your medical refund request for Ticket #{ticket.id} is under review.\nAmount: {refund_amount} ETB ({refund_percentage}%)\nDeparture in: {hours_until_departure:.1f} hours\nWe'll notify you once reviewed."
+                plain_message = f"Your medical refund request for Ticket #{ticket.id} is under review.\nDocuments uploaded: Medical Certificate + {id_proof_type.replace('_', ' ').title()}\nAmount: {refund_amount} ETB ({refund_percentage}%)\nWe'll notify you once reviewed."
             
             elif final_status == 'processed':
                 email_subject = 'GoldenBus - Refund Processed Successfully'
                 email_template = 'email/refund_processed.html'
-                time_based_note = f">6 hours before departure" if hours_until_departure > 6 else f"<6 hours before departure"
-                if reason == 'company_cancelled':
-                    reason_display = 'Company Cancellation'
-                elif schedule.is_holiday_period:
-                    reason_display = 'Holiday Period'
-                else:
-                    reason_display = reason.replace('_', ' ').title()
+                reason_display = 'Company Cancellation' if reason == 'company_cancelled' else 'Holiday Period' if schedule.is_holiday_period else reason.replace('_', ' ').title()
                 
                 email_context = {
                     'customer_name': f"{request.user.first_name} {request.user.last_name}".strip() or request.user.username,
@@ -1742,11 +1830,10 @@ def request_refund(request):
                     'reason': reason_display,
                     'stripe_refund_id': stripe_refund_id or 'Auto-processed',
                     'processed_date': timezone.now().strftime("%B %d, %Y"),
-                    'time_based_note': time_based_note if reason in ['change_of_plans', 'schedule_conflict', 'other'] else None,
                 }
                 plain_message = f"Your refund has been processed successfully!\nAmount: {refund_amount} ETB ({refund_percentage}%)\nRefund ID: {stripe_refund_id or 'Auto-processed'}\nMoney will appear in 5-10 business days."
             
-            else:  # approved (fallback)
+            else:
                 email_subject = 'GoldenBus - Refund Approved'
                 email_template = 'email/refund_approved.html'
                 email_context = {
@@ -1782,6 +1869,8 @@ def request_refund(request):
             'ticket_id': ticket.id,
             'seat': ticket.seat_number,
             'stripe_refund_id': stripe_refund_id,
+            'medical_documents': True if reason == 'medical' else False,
+            'id_proof_type': data.get('id_proof_type') if reason == 'medical' else None,
         }, status=status.HTTP_201_CREATED)
         
     except Exception as e:
@@ -1791,7 +1880,7 @@ def request_refund(request):
         return Response({
             'success': False,
             'message': str(e)
-        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)      
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 # ==================== CANCEL BOOKING VIEW ====================
 @csrf_exempt
 @api_view(['POST'])

@@ -255,7 +255,7 @@ def refund_management(request):
 # Process Refund View
 @staff_required
 def process_refund(request, refund_id):
-    """Process a refund through Stripe"""
+    """Process a medical refund (approve + send money)"""
     if request.method != 'POST':
         messages.error(request, 'Invalid request method')
         return redirect('refund_management')
@@ -263,8 +263,13 @@ def process_refund(request, refund_id):
     refund = get_object_or_404(RefundRequest, pk=refund_id)
     ticket = refund.ticket
     
+    # Check if this is a medical refund (should be pending)
+    if refund.status != 'pending' or refund.reason != 'medical':
+        messages.warning(request, f'Only pending medical refunds can be processed here')
+        return redirect('refund_management')
+    
     try:
-        print(f"💰 Processing refund #{refund.id} for ticket #{ticket.id}")
+        print(f"💰 PROCESSING MEDICAL REFUND #{refund.id} for ticket #{ticket.id}")
         
         # 1. Get the original payment for this ticket
         payment = Payment.objects.filter(ticket=ticket).first()
@@ -289,8 +294,8 @@ def process_refund(request, refund_id):
             return redirect('refund_management')
         
         # 4. Calculate refund amount in cents
-        amount_cents = int(float(refund.approved_amount) * 100)
-        print(f"💰 Refund amount: {refund.approved_amount} ETB = {amount_cents} cents")
+        amount_cents = int(float(refund.requested_amount) * 100)
+        print(f"💰 Refund amount: {refund.requested_amount} ETB = {amount_cents} cents")
         
         # 5. Create Stripe refund
         stripe_refund = stripe.Refund.create(
@@ -300,19 +305,22 @@ def process_refund(request, refund_id):
             metadata={
                 'refund_request_id': str(refund.id),
                 'ticket_id': str(ticket.id),
-                'customer_email': refund.user.email
+                'customer_email': refund.user.email,
+                'medical_approved': 'true',
+                'approved_by_staff': request.user.username
             }
         )
         
         print(f"💰 Stripe refund created: {stripe_refund.id}")
         
-        # 6. Update refund status
+        # 6. Update refund status to processed
         refund.status = 'processed'
         refund.stripe_refund_id = stripe_refund.id
         refund.processed_at = timezone.now()
+        refund.approved_amount = refund.requested_amount  # Set approved amount
         refund.save()
         
-        # 7. Update ticket status
+        # 7. Update ticket refund status
         ticket.refund_status = 'processed'
         ticket.save()
         
@@ -322,28 +330,40 @@ def process_refund(request, refund_id):
             
             context = {
                 'customer_name': f"{refund.user.first_name} {refund.user.last_name}".strip() or refund.user.username,
-                'refund_amount': refund.approved_amount,
+                'refund_amount': refund.requested_amount,
                 'ticket_id': ticket.id,
                 'stripe_refund_id': stripe_refund.id,
                 'processed_date': timezone.now().strftime("%B %d, %Y"),
+                'medical_approved': True,
+                'approved_by': request.user.get_full_name() or request.user.username,
             }
             
-            html_message = render_to_string('email/refund_processed.html', context)
-            plain_message = f'Your refund of {refund.approved_amount} ETB has been processed.\nRefund ID: {stripe_refund.id}\nIt may take 5-10 business days to appear in your account.\n\nThank you for choosing GoldenBus.'
+            html_message = render_to_string('email/refund_medical_approved.html', context)
+            plain_message = f'Your medical refund request has been approved and processed!\nAmount: {refund.requested_amount} ETB\nRefund ID: {stripe_refund.id}\nApproved by: {request.user.get_full_name()}\nMoney will appear in 5-10 business days.'
             
             send_mail(
-                subject='GoldenBus - Refund Processed',
+                subject='GoldenBus - Medical Refund Approved & Processed',
                 message=plain_message,
                 from_email=settings.DEFAULT_FROM_EMAIL,
                 recipient_list=[refund.user.email],
                 html_message=html_message,
                 fail_silently=True,
             )
-            print(f"💰 HTML email sent to {refund.user.email}")
+            print(f"💰 Medical approval email sent to {refund.user.email}")
         except Exception as email_error:
             print(f"💰 Email error: {email_error}")
         
-        messages.success(request, f'Refund #{refund.id} processed successfully! Refund ID: {stripe_refund.id}')
+        # 9. Create notification that medical refund was processed
+        Notification.objects.create(
+            user=request.user,
+            notification_type='refund_processed',
+            title='Medical Refund Processed',
+            message=f'Medical refund #{refund.id} approved and processed. Amount: {refund.requested_amount} ETB.',
+            related_refund=refund,
+            is_read=True
+        )
+        
+        messages.success(request, f'Medical refund #{refund.id} approved and processed! Refund ID: {stripe_refund.id}')
         
     except stripe.error.StripeError as e:
         error_msg = f'Stripe error: {str(e)}'
