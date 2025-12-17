@@ -15,7 +15,10 @@ const MyBookings = () => {
   const [refundLoading, setRefundLoading] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [refundSuccessData, setRefundSuccessData] = useState(null);
-
+  const [medicalCertificate, setMedicalCertificate] = useState(null);
+  const [idProofFront, setIdProofFront] = useState(null);
+  const [idProofBack, setIdProofBack] = useState(null);
+  const [idProofType, setIdProofType] = useState('');
   useEffect(() => {
     const fetchBookings = async () => {
       try {
@@ -296,27 +299,52 @@ const MyBookings = () => {
       return;
     }
 
+    // Medical specific validation
+    if (selectedReason === 'medical') {
+      if (!medicalCertificate) {
+        alert('Please upload medical certificate from doctor/hospital');
+        return;
+      }
+
+      if (!idProofType) {
+        alert('Please select ID type (National ID, Passport, or Driver\'s License)');
+        return;
+      }
+
+      if (!idProofFront) {
+        const docName = idProofType === 'national_id' ? 'National ID Front Side' :
+          idProofType === 'passport' ? 'Passport Main Page' : 'Driver\'s License';
+        alert(`Please upload ${docName}`);
+        return;
+      }
+
+      if (idProofType === 'national_id' && !idProofBack) {
+        alert('Please upload National ID Back Side');
+        return;
+      }
+
+      // Validate file sizes (max 5MB each)
+      const files = [medicalCertificate, idProofFront];
+      if (idProofBack) files.push(idProofBack);
+
+      for (const file of files) {
+        if (file && file.size > 5 * 1024 * 1024) {
+          alert(`${file.name} is too large. Maximum size is 5MB`);
+          return;
+        }
+      }
+    }
+
     setRefundLoading(true);
 
     try {
       console.log("📤 Submitting refund request...");
+      console.log("Reason:", selectedReason);
 
-      // Check if medical refund (requires proof upload)
-      const isMedicalRefund = selectedReason === 'medical';
+      let response;
 
-      if (isMedicalRefund) {
-        // For medical refunds, we need file upload
-        // You'll need to add a file input in your modal
-        const proofFile = document.getElementById('proofFileInput')?.files[0];
-        const proofType = document.getElementById('proofTypeSelect')?.value;
-
-        if (!proofFile || !proofType) {
-          alert('Medical refund requires proof document and type selection');
-          setRefundLoading(false);
-          return;
-        }
-
-        // Use FormData for file upload
+      if (selectedReason === 'medical') {
+        // Use FormData for medical refunds (with multiple file uploads)
         const formData = new FormData();
         formData.append('ticket_id', selectedTicket.id);
         formData.append('reason', selectedReason);
@@ -329,7 +357,14 @@ const MyBookings = () => {
           formData.append('id_proof_back', idProofBack);
         }
 
-        const response = await fetch('http://localhost:8000/api/request-refund/', {
+        console.log("📁 Medical files:", {
+          medicalCertificate: medicalCertificate?.name,
+          idProofFront: idProofFront?.name,
+          idProofBack: idProofBack?.name,
+          idProofType
+        });
+
+        response = await fetch('http://localhost:8000/api/request-refund/', {
           method: 'POST',
           headers: {
             'Authorization': `Token ${token}`,
@@ -337,19 +372,9 @@ const MyBookings = () => {
           },
           body: formData
         });
-
-        const data = await response.json();
-
-        if (response.ok) {
-          console.log("✅ Medical refund request submitted:", data);
-          // ... success handling (same as below)
-        } else {
-          // ... error handling
-        }
-
       } else {
-        // For non-medical refunds, use JSON (original way)
-        const response = await fetch('http://localhost:8000/api/request-refund/', {
+        // Use JSON for non-medical refunds
+        response = await fetch('http://localhost:8000/api/request-refund/', {
           method: 'POST',
           headers: {
             'Authorization': `Token ${token}`,
@@ -358,44 +383,69 @@ const MyBookings = () => {
           body: JSON.stringify({
             ticket_id: selectedTicket.id,
             reason: selectedReason,
-            notes: `Refund requested from MyBookings page. Expected: ${selectedOption.amount} ETB (${selectedOption.percentage}%)`
+            notes: `Refund requested: ${selectedOption.reason_display}. Expected: ${selectedOption.amount} ETB (${selectedOption.percentage}%)`
           })
         });
-
-        const data = await response.json();
-
-        if (response.ok) {
-          console.log("✅ Refund request submitted:", data);
-          // ... success handling
-        } else {
-          // ... error handling
-        }
       }
 
-      // Store success data and show success modal (common for both)
-      setRefundSuccessData({
-        ...data,
-        ticketId: selectedTicket.id,
-        seat: selectedTicket.seat_display,
-        amount: selectedOption.amount,
-        percentage: selectedOption.percentage
-      });
+      const data = await response.json();
 
-      // Close refund modal
-      setShowRefundModal(false);
-      setSelectedTicket(null);
-      setRefundOptions([]);
-      setSelectedReason('');
+      if (response.ok) {
+        console.log("✅ Refund request submitted:", data);
 
-      // Show success modal
-      setShowSuccessModal(true);
+        // Store success data and show success modal
+        setRefundSuccessData({
+          ...data,
+          ticketId: selectedTicket.id,
+          seat: selectedTicket.seat_display,
+          amount: selectedOption.amount,
+          percentage: selectedOption.percentage,
+          isMedical: selectedReason === 'medical'
+        });
 
+        // Close refund modal and reset state
+        setShowRefundModal(false);
+        setSelectedTicket(null);
+        setRefundOptions([]);
+        setSelectedReason('');
+        setMedicalCertificate(null);
+        setIdProofFront(null);
+        setIdProofBack(null);
+        setIdProofType('');
+
+        // Show success modal
+        setShowSuccessModal(true);
+
+      } else {
+        console.error('❌ Failed to submit refund request:', data);
+
+        // Show error in a nice way
+        if (data.message && data.message.includes('already requested')) {
+          alert(`⚠️ Refund Already Requested\n\nA refund request for this ticket is already pending review.`);
+        } else if (data.message && data.message.includes('Medical certificate')) {
+          alert(`⚠️ Medical Proof Required\n\n${data.message}`);
+        } else if (data.message && data.message.includes('National ID')) {
+          alert(`⚠️ ID Proof Required\n\n${data.message}`);
+        } else {
+          alert(`Failed to submit refund request: ${data.message || 'Unknown error'}`);
+        }
+      }
     } catch (error) {
       console.error('❌ Error submitting refund request:', error);
       alert('Error submitting refund request. Please try again.');
     } finally {
       setRefundLoading(false);
     }
+  };
+  const handleCloseRefundModal = () => {
+    setShowRefundModal(false);
+    setSelectedTicket(null);
+    setRefundOptions([]);
+    setSelectedReason('');
+    setMedicalCertificate(null);
+    setIdProofFront(null);
+    setIdProofBack(null);
+    setIdProofType('');
   };
 
   // Refresh bookings list
