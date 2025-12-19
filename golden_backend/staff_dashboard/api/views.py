@@ -12,6 +12,7 @@ import json
 import stripe
 from django.conf import settings
 from django.core.mail import send_mail
+from staff_dashboard.forms import ManualScheduleRefundForm
 # Initialize Stripe
 stripe.api_key = settings.STRIPE_SECRET_KEY
 # Decorator to check for staff user
@@ -377,3 +378,216 @@ def process_refund(request, refund_id):
         messages.error(request, error_msg)
     
     return redirect('refund_management')
+
+# Manual Refund Creation View
+@staff_required
+def create_manual_refund(request):
+    """
+    View for staff to manually create refunds for ALL tickets in a canceled schedule
+    """
+    print("=== DEBUG: Manual refund view called ===")
+    
+    if request.method == 'POST':
+        print("=== DEBUG: POST request received ===")
+        form = ManualScheduleRefundForm(request.POST)
+        
+        print(f"=== DEBUG: Form is valid? {form.is_valid()}")
+        
+        if form.is_valid():
+            schedule = form.cleaned_data['schedule']
+            reason = form.cleaned_data['reason']
+            notes = form.cleaned_data['notes']
+            refund_non_refundable = form.cleaned_data.get('refund_non_refundable', False)
+            
+            print(f"=== DEBUG: Schedule ID: {schedule.id}, Reason: {reason}")
+            
+            # Get all tickets for this schedule
+            tickets = schedule.ticket_set.all()
+            print(f"=== DEBUG: Found {tickets.count()} tickets")
+            
+            # Filter by refundable status
+            if not refund_non_refundable:
+                tickets = tickets.filter(ticket_type='refundable')
+            
+            if not tickets.exists():
+                messages.warning(
+                    request,
+                    f'No tickets found for schedule #{schedule.id}. ' +
+                    f'{"No refundable tickets found." if not refund_non_refundable else "No tickets at all found."}'
+                )
+                return redirect('create_manual_refund')
+            
+            successful_refunds = 0
+            failed_refunds = []
+            
+            for ticket in tickets:
+                try:
+                    print(f"=== DEBUG: Processing ticket #{ticket.id}")
+                    
+                    # Skip if ticket already has refund
+                    if RefundRequest.objects.filter(ticket=ticket).exists():
+                        print(f"=== DEBUG: Ticket #{ticket.id} already has refund")
+                        failed_refunds.append(f"Ticket #{ticket.id} - Already has refund")
+                        continue
+                    
+                    # Calculate refund amount (100% for manual schedule refunds)
+                    refund_percentage = 100
+                    
+                    # Get refund amount - try actual paid amount first, fallback to schedule price
+                    try:
+                        payment = Payment.objects.filter(ticket=ticket).first()
+                        if payment:
+                            refund_amount = float(payment.amount)
+                            print(f"=== DEBUG: Using actual paid amount: {refund_amount} ETB")
+                        else:
+                            refund_amount = float(ticket.schedule.price)
+                            print(f"=== DEBUG: Using schedule price: {refund_amount} ETB (no payment found)")
+                    except Exception as e:
+                        refund_amount = float(ticket.schedule.price)
+                        print(f"=== DEBUG: Error getting payment: {e}, using schedule price: {refund_amount} ETB")
+                    
+                    print(f"=== DEBUG: Creating refund for ticket #{ticket.id}, amount: {refund_amount}")
+                    
+                    # Create refund request
+                    refund = RefundRequest.objects.create(
+                        user=ticket.customer,
+                        ticket=ticket,
+                        reason=reason,
+                        requested_amount=refund_amount,
+                        refund_percentage=refund_percentage,
+                        notes=notes,
+                        status='pending',  # Will be processed immediately
+                        is_holiday_refund=(reason == 'holiday'),
+                        medical_certificate=None,
+                        processed_by=request.user,
+                        created_at=timezone.now()
+                    )
+                    
+                    print(f"=== DEBUG: Refund #{refund.id} created successfully")
+                    
+                    # Process refund via Stripe
+                    try:
+                        print(f"=== DEBUG: Attempting Stripe refund for ticket #{ticket.id}")
+                        
+                        # Get payment for this ticket
+                        payment = Payment.objects.filter(ticket=ticket).first()
+                        print(f"=== DEBUG: Payment found? {payment is not None}")
+                        
+                        if payment and hasattr(payment, 'stripe_transaction'):
+                            print(f"=== DEBUG: Has stripe_transaction? {payment.stripe_transaction is not None}")
+                            payment_intent_id = payment.stripe_transaction.stripe_payment_intent_id
+                            
+                            if payment_intent_id:
+                                print(f"=== DEBUG: Processing Stripe refund with intent: {payment_intent_id}")
+                                stripe_refund = stripe.Refund.create(
+                                    payment_intent=payment_intent_id,
+                                    amount=int(refund_amount * 100),  # Convert to cents
+                                    reason='requested_by_customer',
+                                    metadata={
+                                        'refund_request_id': str(refund.id),
+                                        'ticket_id': str(ticket.id),
+                                        'schedule_cancellation': 'true',
+                                        'staff_user': request.user.username,
+                                        'reason': reason
+                                    }
+                                )
+                                
+                                # Update refund with Stripe info
+                                refund.stripe_refund_id = stripe_refund.id
+                                refund.status = 'processed'
+                                refund.processed_at = timezone.now()
+                                refund.save()
+                                
+                                # Update ticket
+                                ticket.refund_status = 'processed'
+                                ticket.save()
+                                
+                                # SEND EMAIL NOTIFICATION TO CUSTOMER
+                                try:
+                                    from django.template.loader import render_to_string
+                                    
+                                    context = {
+                                        'customer_name': f"{ticket.customer.first_name} {ticket.customer.last_name}".strip() or ticket.customer.username,
+                                        'refund_amount': refund_amount,
+                                        'ticket_id': ticket.id,
+                                        'stripe_refund_id': stripe_refund.id,
+                                        'processed_date': timezone.now().strftime("%B %d, %Y"),
+                                        'reason': 'Company Cancellation' if reason == 'company_cancelled' else 'Holiday Period',
+                                        'schedule_canceled': True,
+                                        'schedule_details': f"{schedule.route.departure} to {schedule.route.destination} on {schedule.departure_time.strftime('%B %d, %Y')}"
+                                    }
+                                    
+                                    html_message = render_to_string('email/refund_processed.html', context)
+                                    plain_message = f'Your refund has been processed due to schedule cancellation.\nAmount: {refund_amount} ETB\nRefund ID: {stripe_refund.id}\nSchedule: {schedule.route.departure} to {schedule.route.destination}\nMoney will appear in 5-10 business days.'
+                                    
+                                    send_mail(
+                                        subject='GoldenBus - Schedule Cancelled & Refund Processed',
+                                        message=plain_message,
+                                        from_email=settings.DEFAULT_FROM_EMAIL,
+                                        recipient_list=[ticket.customer.email],
+                                        html_message=html_message,
+                                        fail_silently=True,
+                                    )
+                                    print(f"=== DEBUG: Email sent to {ticket.customer.email}")
+                                except Exception as email_error:
+                                    print(f"=== DEBUG: Email error: {email_error}")
+                                
+                                successful_refunds += 1
+                                print(f"=== DEBUG: Stripe refund successful: {stripe_refund.id}")
+                            else:
+                                print(f"=== DEBUG: No Stripe payment intent ID found")
+                                # No Stripe payment found
+                                refund.status = 'approved'
+                                refund.save()
+                                failed_refunds.append(f"Ticket #{ticket.id} - No Stripe payment intent")
+                        else:
+                            print(f"=== DEBUG: No payment or stripe_transaction found")
+                            # No payment found
+                            refund.status = 'approved'
+                            refund.save()
+                            failed_refunds.append(f"Ticket #{ticket.id} - No payment record")
+                            
+                    except stripe.error.StripeError as e:
+                        print(f"=== DEBUG: Stripe error: {str(e)}")
+                        # Stripe error
+                        refund.status = 'failed'
+                        refund.notes = f"{notes}\n\nStripe error: {str(e)}" if notes else f"Stripe error: {str(e)}"
+                        refund.save()
+                        failed_refunds.append(f"Ticket #{ticket.id} - Stripe error: {str(e)[:50]}...")
+                        
+                    except Exception as e:
+                        print(f"=== DEBUG: Other error in Stripe processing: {str(e)}")
+                        refund.status = 'failed'
+                        refund.notes = f"{notes}\n\nError: {str(e)}" if notes else f"Error: {str(e)}"
+                        refund.save()
+                        failed_refunds.append(f"Ticket #{ticket.id} - Error: {str(e)[:50]}...")
+                        
+                except Exception as e:
+                    print(f"=== DEBUG: General error with ticket #{ticket.id}: {str(e)}")
+                    failed_refunds.append(f"Ticket #{ticket.id} - Error: {str(e)}")
+            
+            # Show results
+            print(f"=== DEBUG: Results - Successful: {successful_refunds}, Failed: {len(failed_refunds)}")
+            
+            if successful_refunds > 0:
+                messages.success(
+                    request,
+                    f'✅ Successfully processed {successful_refunds} refund(s) for schedule #{schedule.id}. ' +
+                    f'Total tickets: {tickets.count()}'
+                )
+            
+            if failed_refunds:
+                messages.warning(
+                    request,
+                    f'⚠️ {len(failed_refunds)} refund(s) failed. Check refund management for details.'
+                )
+            
+            return redirect('refund_management')
+    else:
+        form = ManualScheduleRefundForm()
+    
+    context = {
+        'form': form,
+        'title': 'Create Schedule Refund',
+    }
+    return render(request, 'staff_dashboard/refunds/create_refund.html', context)

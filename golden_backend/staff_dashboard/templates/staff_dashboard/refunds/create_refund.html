@@ -1,0 +1,285 @@
+{% extends 'staff_dashboard/base.html' %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Back Button -->
+    <div class="mb-6">
+        <a href="{% url 'refund_management' %}" class="inline-flex items-center text-blue-600 hover:text-blue-800">
+            <i class="fas fa-arrow-left mr-2"></i>
+            Back to Refund Management
+        </a>
+    </div>
+
+    <div class="max-w-4xl mx-auto">
+        <div class="bg-white rounded-2xl shadow-lg p-8">
+            <!-- Header -->
+            <div class="mb-8 text-center">
+                <div class="inline-flex items-center justify-center w-16 h-16 bg-green-100 rounded-full mb-4">
+                    <i class="fas fa-calendar-times text-green-600 text-2xl"></i>
+                </div>
+                <h1 class="text-2xl font-bold text-gray-800 mb-2">Cancel Schedule & Refund Tickets</h1>
+                <p class="text-gray-600">Cancel a schedule and automatically refund ALL tickets</p>
+            </div>
+
+            <!-- Display Messages -->
+            {% if messages %}
+            <div class="mb-6">
+                {% for message in messages %}
+                <div class="p-4 rounded-lg {% if message.tags == 'success' %}bg-green-100 text-green-800{% elif message.tags == 'error' %}bg-red-100 text-red-800{% elif message.tags == 'warning' %}bg-yellow-100 text-yellow-800{% else %}bg-blue-100 text-blue-800{% endif %}">
+                    {{ message }}
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            <!-- Form -->
+            <form method="POST" class="space-y-6">
+                {% csrf_token %}
+                
+                <!-- Schedule Selection -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                        <i class="fas fa-calendar-alt mr-2 text-blue-500"></i>
+                        Select Schedule to Cancel
+                    </label>
+                    <div class="relative">
+                        {{ form.schedule }}
+                        {% if form.schedule.errors %}
+                        <div class="mt-1 text-sm text-red-600">
+                            {% for error in form.schedule.errors %}
+                            <p>{{ error }}</p>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
+                            <i class="fas fa-chevron-down text-gray-400"></i>
+                        </div>
+                    </div>
+                    <p class="mt-2 text-sm text-gray-500">
+                        Only future schedules are shown.
+                    </p>
+                </div>
+
+                <!-- Cancellation Reason -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                        <i class="fas fa-clipboard-check mr-2 text-purple-500"></i>
+                        Cancellation Reason
+                    </label>
+                    <div class="grid grid-cols-2 gap-4">
+                        <!-- Company Cancelled -->
+                        <label class="relative cursor-pointer">
+                            <input type="radio" name="reason" value="company_cancelled" class="sr-only peer" 
+                                   {% if form.reason.value == 'company_cancelled' %}checked{% endif %}>
+                            <div class="p-4 border-2 border-gray-200 rounded-lg hover:border-purple-300 peer-checked:border-purple-500 peer-checked:bg-purple-50 transition-all">
+                                <div class="flex items-center">
+                                    <div class="flex-shrink-0">
+                                        <div class="w-10 h-10 flex items-center justify-center bg-purple-100 rounded-lg">
+                                            <i class="fas fa-building text-purple-600"></i>
+                                        </div>
+                                    </div>
+                                    <div class="ml-3">
+                                        <h3 class="font-medium text-gray-900">Company Cancelled</h3>
+                                        <p class="text-sm text-gray-500">Schedule cancelled by company</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </label>
+
+                        <!-- Holiday Period -->
+                        <label class="relative cursor-pointer">
+                            <input type="radio" name="reason" value="holiday" class="sr-only peer"
+                                   {% if form.reason.value == 'holiday' %}checked{% endif %}>
+                            <div class="p-4 border-2 border-gray-200 rounded-lg hover:border-red-300 peer-checked:border-red-500 peer-checked:bg-red-50 transition-all">
+                                <div class="flex items-center">
+                                    <div class="flex-shrink-0">
+                                        <div class="w-10 h-10 flex items-center justify-center bg-red-100 rounded-lg">
+                                            <i class="fas fa-holly-berry text-red-600"></i>
+                                        </div>
+                                    </div>
+                                    <div class="ml-3">
+                                        <h3 class="font-medium text-gray-900">Holiday Period</h3>
+                                        <p class="text-sm text-gray-500">Ethiopian holiday period</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </label>
+                    </div>
+                    {% if form.reason.errors %}
+                    <div class="mt-1 text-sm text-red-600">
+                        {% for error in form.reason.errors %}
+                        <p>{{ error }}</p>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                </div>
+
+                <!-- Refund Options -->
+                <div class="bg-yellow-50 border border-yellow-200 rounded-xl p-5">
+                    <div class="flex items-start">
+                        <i class="fas fa-exclamation-triangle text-yellow-500 mt-1 mr-3"></i>
+                        <div>
+                            <h4 class="font-medium text-yellow-800 mb-1">Refund Options</h4>
+                            <div class="space-y-3">
+                                {{ form.refund_non_refundable }}
+                                <label for="{{ form.refund_non_refundable.id_for_label }}" class="ml-2 text-sm text-yellow-700">
+                                    {{ form.refund_non_refundable.label }}
+                                </label>
+                                <p class="text-xs text-yellow-600">{{ form.refund_non_refundable.help_text }}</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Notes -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                        <i class="fas fa-sticky-note mr-2 text-yellow-500"></i>
+                        Cancellation Notes (Optional)
+                    </label>
+                    {{ form.notes }}
+                    {% if form.notes.errors %}
+                    <div class="mt-1 text-sm text-red-600">
+                        {% for error in form.notes.errors %}
+                        <p>{{ error }}</p>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                </div>
+
+                <!-- Preview Card -->
+                <div id="preview-card" class="hidden bg-gray-50 rounded-xl p-6 border border-gray-200">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-4">Refund Preview</h3>
+                    <div class="space-y-3">
+                        <div>
+                            <div class="text-sm text-gray-600">Schedule Details</div>
+                            <div id="schedule-details" class="text-md font-medium text-gray-900">-</div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <div class="text-sm text-gray-600">Tickets Count</div>
+                                <div id="tickets-count" class="text-lg font-bold text-blue-600">-</div>
+                            </div>
+                            <div>
+                                <div class="text-sm text-gray-600">Refund Percentage</div>
+                                <div id="refund-percentage" class="text-lg font-bold text-green-600">100%</div>
+                            </div>
+                        </div>
+                        <div class="pt-3 border-t border-gray-200">
+                            <div class="text-sm text-gray-600">Estimated Total Refund</div>
+                            <div id="total-refund" class="text-2xl font-bold text-green-600">- ETB</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Submit Button -->
+                <div class="pt-6 border-t border-gray-200">
+                    <button type="submit" 
+                            class="w-full py-3 px-4 bg-gradient-to-r from-red-500 to-red-600 text-white rounded-lg hover:from-red-600 hover:to-red-700 transition-all shadow-lg hover:shadow-xl font-medium text-lg">
+                        <i class="fas fa-exclamation-triangle mr-2"></i>
+                        Cancel Schedule & Process Refunds
+                    </button>
+                    <p class="text-center text-gray-500 text-sm mt-3">
+                        <i class="fas fa-info-circle mr-1"></i>
+                        This will cancel the schedule and refund ALL tickets automatically
+                    </p>
+                </div>
+            </form>
+
+            <!-- Information Box -->
+            <div class="mt-8 bg-blue-50 border border-blue-200 rounded-xl p-5">
+                <div class="flex items-start">
+                    <i class="fas fa-lightbulb text-blue-500 mt-1 mr-3"></i>
+                    <div>
+                        <h4 class="font-medium text-blue-800 mb-1">How Schedule Cancellation Works</h4>
+                        <ul class="text-blue-700 text-sm space-y-1">
+                            <li>• Select a schedule to cancel</li>
+                            <li>• All tickets on that schedule will be refunded 100%</li>
+                            <li>• Refunds are processed immediately via Stripe</li>
+                            <li>• Customers receive email notifications automatically</li>
+                            <li>• Non-refundable tickets are skipped by default (optional override)</li>
+                            <li>• Refunded tickets appear in "Processed" section</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// Schedule selection and preview update
+document.addEventListener('DOMContentLoaded', function() {
+    const scheduleSelect = document.querySelector('select[name="schedule"]');
+    const previewCard = document.getElementById('preview-card');
+    const scheduleDetails = document.getElementById('schedule-details');
+    const ticketsCount = document.getElementById('tickets-count');
+    const totalRefund = document.getElementById('total-refund');
+    
+    scheduleSelect.addEventListener('change', function() {
+        const selectedOption = this.options[this.selectedIndex];
+        const scheduleText = selectedOption.text;
+        
+        if (this.value) {
+            // Show schedule details
+            scheduleDetails.textContent = scheduleText;
+            
+            // Fetch ticket count via AJAX (simplified for now)
+            // In a real app, you'd make an AJAX call to get actual ticket count
+            const estimatedTickets = 5; // Default estimate
+            const estimatedRefund = estimatedTickets * 1500; // Example calculation
+            
+            ticketsCount.textContent = estimatedTickets + ' tickets';
+            totalRefund.textContent = estimatedRefund.toFixed(2) + ' ETB';
+            previewCard.classList.remove('hidden');
+        } else {
+            previewCard.classList.add('hidden');
+        }
+    });
+    
+    // Trigger change on page load if schedule is already selected
+    if (scheduleSelect.value) {
+        scheduleSelect.dispatchEvent(new Event('change'));
+    }
+});
+</script>
+
+<style>
+/* Custom styles for form elements */
+.form-select {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: 1px solid #d1d5db;
+    border-radius: 0.5rem;
+    background-color: white;
+    color: #374151;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+}
+
+.form-select:focus {
+    outline: none;
+    ring: 2px;
+    ring-color: #ef4444;
+    border-color: #ef4444;
+}
+
+.form-textarea {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: 1px solid #d1d5db;
+    border-radius: 0.5rem;
+    background-color: white;
+    color: #374151;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+}
+
+.form-textarea:focus {
+    outline: none;
+    ring: 2px;
+    ring-color: #f59e0b;
+    border-color: #f59e0b;
+}
+</style>
+{% endblock %}

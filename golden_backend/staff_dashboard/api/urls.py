@@ -34,4 +34,6 @@ urlpatterns = [
     
     # Refund Processing
     path('refunds/<int:refund_id>/process/', views.process_refund, name='process_refund'),
+    # Manual Refund Creation
+    path('refunds/create/', views.create_manual_refund, name='create_manual_refund'),
 ]

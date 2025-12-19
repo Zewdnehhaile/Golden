@@ -660,3 +660,65 @@ class ScheduleForm(forms.ModelForm):
             instance.save()
         
         return instance
+    
+# Manual Schedule Refund Form   
+from core.models import Schedule, RefundRequest
+from django.utils import timezone
+
+class ManualScheduleRefundForm(forms.Form):
+    schedule = forms.ModelChoiceField(
+        queryset=Schedule.objects.filter(
+            departure_time__gte=timezone.now()
+        ).select_related('route', 'bus'),
+        widget=forms.Select(attrs={'class': 'form-select'}),
+        label="Select Schedule to Cancel"
+    )
+    reason = forms.ChoiceField(
+        choices=[
+            ('company_cancelled', 'Company Cancelled Schedule'),
+            ('holiday', 'Holiday Period'),
+        ],
+        widget=forms.Select(attrs={'class': 'form-select'}),
+        label="Cancellation Reason"
+    )
+    notes = forms.CharField(
+        required=False,
+        widget=forms.Textarea(attrs={'class': 'form-textarea', 'rows': 3, 'placeholder': 'Add cancellation notes (optional)...'}),
+        label="Cancellation Notes"
+    )
+    refund_non_refundable = forms.BooleanField(
+        required=False,
+        initial=False,
+        label="Also refund non-refundable tickets?",
+        help_text="Check to include non-refundable tickets in the refund (normally not refundable)"
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Format schedule choices with date and time
+        self.fields['schedule'].label_from_instance = self.format_schedule
+    
+    def format_schedule(self, obj):
+        """Format schedule display with ID, route, date, time, and bus"""
+        date_str = obj.departure_time.strftime("%b %d, %Y %I:%M %p")
+        return f"#{obj.id} - {obj.route.departure} to {obj.route.destination} - {date_str} - {obj.bus.plate_number}"
+
+def clean_schedule(self):
+    schedule = self.cleaned_data.get('schedule')
+    if schedule:
+        # Get all tickets for this schedule
+        tickets = schedule.ticket_set.all()
+        
+        if tickets.count() == 0:
+            raise forms.ValidationError("This schedule has no tickets to refund.")
+            
+        # Count tickets that already have refunds
+        refunded_tickets = RefundRequest.objects.filter(ticket__in=tickets).count()
+        
+        # Only block if ALL tickets already have refunds
+        if refunded_tickets >= tickets.count():
+            raise forms.ValidationError(
+                f"All tickets on this schedule already have refunds. "
+                f"No tickets left to process."
+            )
+        return schedule
