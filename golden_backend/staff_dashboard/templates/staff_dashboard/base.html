@@ -29,6 +29,7 @@
 
     <!-- Font Awesome for Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </head>
 
 <body class="bg-gray-100 min-h-screen">
@@ -77,18 +78,150 @@
 
                 <!-- User Info -->
                 <div class="flex items-center space-x-4">
-                    <!-- Notification Bell -->
-                    <div class="relative">
-                        <a href="{% url 'staff_notifications' %}"
-                            class="flex items-center text-white hover:text-yellow-200 transition">
+                    <!-- Notification Bell with Dropdown -->
+                    <div class="relative" x-data="{ open: false }" @click.outside="open = false">
+                        <!-- Bell Button -->
+                        <button @click="open = !open"
+                            class="flex items-center text-white hover:text-yellow-200 transition relative p-2">
                             <i class="fas fa-bell text-xl"></i>
                             {% if unread_count and unread_count > 0 %}
                             <span
-                                class="absolute -top-2 -right-2 bg-red-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
+                                class="absolute -top-1 -right-1 bg-red-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center animate-pulse">
                                 {{ unread_count }}
                             </span>
                             {% endif %}
-                        </a>
+                        </button>
+
+                        <!-- Dropdown Menu -->
+                        <div x-show="open" x-transition:enter="transition ease-out duration-100"
+                            x-transition:enter-start="transform opacity-0 scale-95"
+                            x-transition:enter-end="transform opacity-100 scale-100"
+                            x-transition:leave="transition ease-in duration-75"
+                            x-transition:leave-start="transform opacity-100 scale-100"
+                            x-transition:leave-end="transform opacity-0 scale-95"
+                            class="absolute right-0 mt-2 w-96 bg-white rounded-xl shadow-2xl border border-gray-200 z-50 overflow-hidden"
+                            style="display: none;">
+
+                            <!-- Header -->
+                            <div class="p-4 bg-gradient-to-r from-yellow-50 to-yellow-100 border-b border-yellow-200">
+                                <div class="flex justify-between items-center">
+                                    <h3 class="font-bold text-gray-800">
+                                        <i class="fas fa-bell mr-2"></i>Notifications
+                                    </h3>
+                                    <div class="flex items-center space-x-3">
+                                        {% if unread_count and unread_count > 0 %}
+                                        <button onclick="markAllNotificationsRead()"
+                                            class="text-sm text-blue-600 hover:text-blue-800 font-medium">
+                                            <i class="fas fa-check-double mr-1"></i>Mark all read
+                                        </button>
+                                        {% endif %}
+                                        <a href="{% url 'staff_notifications' %}"
+                                            class="text-sm text-yellow-600 hover:text-yellow-800 font-medium">
+                                            <i class="fas fa-external-link-alt mr-1"></i>View all
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Notifications List -->
+                            <div class="max-h-96 overflow-y-auto">
+                                {% if recent_notifications %}
+                                {% for notification in recent_notifications %}
+                                <div class="notification-item p-4 border-b border-gray-100 hover:bg-gray-50 transition-colors 
+            {% if not notification.is_read %}bg-blue-50 border-l-4 border-blue-500{% endif %}"
+                                    onclick="markNotificationRead('{{ notification.id }}', '{% if notification.related_refund %}{{ notification.related_refund.id }}{% endif %}')"
+                                    style="cursor: pointer;">
+
+                                    <div class="flex items-start">
+                                        <!-- Icon -->
+                                        <div class="mr-3 mt-1 flex-shrink-0">
+                                            {% if notification.notification_type == 'refund_request' %}
+                                            <div
+                                                class="w-10 h-10 rounded-full bg-yellow-100 flex items-center justify-center">
+                                                <i class="fas fa-file-medical text-yellow-600 text-lg"></i>
+                                            </div>
+                                            {% elif notification.notification_type == 'refund_processed' %}
+                                            <div
+                                                class="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
+                                                <i class="fas fa-check-circle text-green-600 text-lg"></i>
+                                            </div>
+                                            {% elif notification.notification_type == 'refund_approved' %}
+                                            <div
+                                                class="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center">
+                                                <i class="fas fa-thumbs-up text-blue-600 text-lg"></i>
+                                            </div>
+                                            {% elif notification.notification_type == 'refund_rejected' %}
+                                            <div
+                                                class="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
+                                                <i class="fas fa-times-circle text-red-600 text-lg"></i>
+                                            </div>
+                                            {% else %}
+                                            <div
+                                                class="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center">
+                                                <i class="fas fa-bell text-gray-600 text-lg"></i>
+                                            </div>
+                                            {% endif %}
+                                        </div>
+
+                                        <!-- Content -->
+                                        <div class="flex-1 min-w-0">
+                                            <!-- Notification Title -->
+                                            <h4 class="font-bold text-gray-900 mb-1 text-sm">
+                                                {{ notification.title }}
+                                            </h4>
+
+                                            <!-- Notification Message -->
+                                            <p class="text-gray-600 mb-2 text-sm">
+                                                {{ notification.message }}
+                                            </p>
+
+                                            <!-- Date and Action -->
+                                            <div class="flex justify-between items-center">
+                                                <span class="text-xs text-gray-500 font-medium">
+                                                    <i class="far fa-clock mr-1"></i>
+                                                    {{ notification.created_at|date:"M. j, Y, g:i a" }}
+                                                </span>
+
+                                                <!-- Action Button -->
+                                                {% if notification.related_refund %}
+                                                <button class="text-xs bg-yellow-100 text-yellow-800 hover:bg-yellow-200 
+                            px-3 py-1 rounded-full font-medium transition-colors"
+                                                    onclick="event.stopPropagation(); window.location.href='{% url 'refund_management' %}';">
+                                                    View Refund
+                                                </button>
+                                                {% endif %}
+
+                                                {% if not notification.is_read %}
+                                                <span
+                                                    class="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded-full font-medium">
+                                                    New
+                                                </span>
+                                                {% endif %}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                {% endfor %}
+                                {% else %}
+                                <!-- Empty State -->
+                                <div class="p-8 text-center text-gray-500">
+                                    <div class="text-4xl mb-4">
+                                        <i class="fas fa-bell-slash"></i>
+                                    </div>
+                                    <p class="text-lg font-medium">No notifications</p>
+                                    <p class="text-sm mt-1">You're all caught up!</p>
+                                </div>
+                                {% endif %}
+                            </div>
+
+                            <!-- Footer -->
+                            <div class="p-3 bg-gray-50 border-t border-gray-200 text-center">
+                                <a href="{% url 'staff_notifications' %}"
+                                    class="text-sm text-yellow-600 hover:text-yellow-800 font-medium inline-flex items-center">
+                                    <i class="fas fa-list mr-1"></i> See all notifications
+                                </a>
+                            </div>
+                        </div>
                     </div>
 
                     <span class="text-yellow-200">
@@ -138,6 +271,104 @@
         {% endblock %}
     </main>
 
+    <script>
+        // Function to mark notification as read
+        function markNotificationRead(notificationId, refundId = '') {
+            // Send AJAX request to mark as read
+            fetch(`/staff/notifications/${notificationId}/mark-read/`, {
+                method: 'POST',
+                headers: {
+                    'X-CSRFToken': getCookie('csrftoken'),
+                    'Content-Type': 'application/json'
+                }
+            })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        // Update UI
+                        const notificationItem = document.querySelector(`[onclick*="${notificationId}"]`);
+                        if (notificationItem) {
+                            notificationItem.classList.remove('bg-blue-50', 'border-l-4', 'border-blue-500');
+
+                            // Remove "New" badge
+                            const newBadge = notificationItem.querySelector('.bg-blue-100');
+                            if (newBadge) newBadge.remove();
+
+                            // Update count
+                            updateNotificationCount(-1);
+                        }
+
+                        // If it's a refund notification, redirect to refund management
+                        if (refundId) {
+                            window.location.href = `/staff/refunds/`;
+                        }
+                    }
+                })
+                .catch(error => console.error('Error:', error));
+        }
+
+        // Function to mark all notifications as read
+        function markAllNotificationsRead() {
+            fetch('/staff/notifications/mark-all-read/', {
+                method: 'POST',
+                headers: {
+                    'X-CSRFToken': getCookie('csrftoken'),
+                    'Content-Type': 'application/json'
+                }
+            })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        // Remove all "New" badges and blue backgrounds
+                        document.querySelectorAll('.notification-item').forEach(item => {
+                            item.classList.remove('bg-blue-50', 'border-l-4', 'border-blue-500');
+                            const newBadge = item.querySelector('.bg-blue-100');
+                            if (newBadge) newBadge.remove();
+                        });
+
+                        // Update count to zero
+                        updateNotificationCount('clear');
+
+                        // Close dropdown
+                        document.querySelector('[x-data]').__x.$data.open = false;
+                    }
+                });
+        }
+
+        // Helper to update notification count
+        function updateNotificationCount(change) {
+            const countElement = document.querySelector('.bg-red-500');
+            if (countElement) {
+                if (change === 'clear') {
+                    countElement.remove();
+                } else {
+                    let currentCount = parseInt(countElement.textContent);
+                    currentCount += change;
+                    if (currentCount <= 0) {
+                        countElement.remove();
+                    } else {
+                        countElement.textContent = currentCount;
+                    }
+                }
+            }
+        }
+
+        // Helper to get CSRF token
+        function getCookie(name) {
+            let cookieValue = null;
+            if (document.cookie && document.cookie !== '') {
+                const cookies = document.cookie.split(';');
+                for (let i = 0; i < cookies.length; i++) {
+                    const cookie = cookies[i].trim();
+                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                        break;
+                    }
+                }
+            }
+            return cookieValue;
+        }
+    </script>
 </body>
 
 </html>

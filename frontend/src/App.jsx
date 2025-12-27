@@ -1,6 +1,5 @@
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext.jsx';
 import Header from './components/Layout/Header.jsx';
 import Footer from './components/Layout/Footer.jsx';
 import ChatWidget from './components/Chatbot/ChatWidget.jsx';
@@ -15,6 +14,7 @@ import UserSettings from "./pages/UserSettings";
 import Contact from './pages/Contact.jsx';
 import { useAuth } from './context/AuthContext.jsx';
 import { useStripeApp } from './context/StripeContext.jsx';
+
 // Protected Route Component
 const ProtectedRoute = ({ allowedRoles }) => {
   const { user, isAuthenticated, isLoading } = useAuth();
@@ -45,8 +45,8 @@ const ProtectedRoute = ({ allowedRoles }) => {
   }
 
   return <Outlet />;
-
 };
+
 // Test component to verify StripeProvider integration
 function StripeTest() {
   const { stripePromise } = useStripeApp();
@@ -56,6 +56,7 @@ function StripeTest() {
     </div>
   );
 }
+
 const Layout = ({ children }) => {
   const [showLogin, setShowLogin] = React.useState(false);
   const [showRegister, setShowRegister] = React.useState(false);
@@ -71,7 +72,6 @@ const Layout = ({ children }) => {
     setLoginRedirect(redirectTo); // <-- this will be used after login
     setShowLogin(true);
   };
-
 
   return (
     <div className="min-h-screen bg-black flex flex-col">
@@ -130,37 +130,35 @@ const Layout = ({ children }) => {
     </div>
   );
 };
+
 function App() {
   return (
-    <AuthProvider>
+    <Router>
+      <Routes>
+        {/* Public routes */}
+        <Route path="/" element={<Layout><Home /></Layout>} />
+        <Route path="/search" element={<Layout><Search /></Layout>} />
+        <Route path="/contact" element={<Layout><Contact /></Layout>} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="/settings" element={<UserSettings />} />
 
-      <Router>
-        <Routes>
-          {/* Public routes */}
-          <Route path="/" element={<Layout><Home /></Layout>} />
-          <Route path="/search" element={<Layout><Search /></Layout>} />
-          <Route path="/contact" element={<Layout><Contact /></Layout>} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/settings" element={<UserSettings />} />
+        {/* Protected routes */}
+        <Route element={<ProtectedRoute allowedRoles={['customer']} />}>
+          <Route path="/booking/:busId" element={<Layout><Booking /></Layout>} />
+          <Route path="/bookings" element={<Layout><MyBookings /></Layout>} />
+          <Route path="/tickets" element={<Layout><Tickets /></Layout>} />
+          {/* other protected routes */}
+        </Route>
 
-          {/* Protected routes */}
-          <Route element={<ProtectedRoute allowedRoles={['customer']} />}>
-            <Route path="/booking/:busId" element={<Layout><Booking /></Layout>} />
-            <Route path="/bookings" element={<Layout><MyBookings /></Layout>} />
-            <Route path="/tickets" element={<Layout><Tickets /></Layout>} />
-            {/* other protected routes */}
-          </Route>
-
-          {/* Catch all route */}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Router>
+        {/* Catch all route */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
       <div>
         <StripeTest /> {/* Add this line */}
         {/* Your existing routes/components */}
       </div>
-    </AuthProvider>
+    </Router>
   );
 }
 

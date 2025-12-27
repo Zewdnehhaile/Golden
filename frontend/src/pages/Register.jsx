@@ -48,10 +48,26 @@ const Register = ({ onClose, openLogin }) => {
   return (
     <div className="min-h-screen bg-black flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full space-y-8">
-        <div className="flex justify-center space-x-2">
-          <Bus className="h-12 w-12 text-golden-500" />
-          <span className="text-2xl font-bold text-golden-500">Golden Bus</span>
-        </div>
+       <div className="text-center mb-10">
+  {/* Logo & Title */}
+  <div className="flex justify-center items-center space-x-3 mb-4">
+    <div className="p-3 bg-gradient-to-br from-golden-300 to-yellow-200 rounded-full shadow-sm">
+      <Bus className="h-10 w-10 text-golden-700" />
+    </div>
+    <h1 className="text-3xl font-bold">
+      <span className="text-golden-600">Register</span> 
+      <span className="text-golden-500"> • GoldenBus</span>
+    </h1>
+  </div>
+  
+  {/* Divider Line */}
+  <div className="h-px w-32 bg-gradient-to-r from-transparent via-golden-300 to-transparent mx-auto mb-3"></div>
+  
+  {/* Subtitle */}
+  <p className="text-gray-700 font-medium text-base">
+    Create your account to start booking tickets
+  </p>
+</div>
 
         <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
           {error && (

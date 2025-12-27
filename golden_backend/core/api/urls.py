@@ -35,6 +35,7 @@ urlpatterns = [
     # Refund endpoints
     path('request-refund/', views.request_refund, name='request_refund'),
     path('tickets/<int:ticket_id>/refund-options/', views.get_refund_options, name='get_refund_options'),
-     path('cancel-booking/<int:booking_id>/', views.cancel_booking, name='cancel_booking'),
+    path('cancel-booking/<int:booking_id>/', views.cancel_booking, name='cancel_booking'),
     path('test-api/', views.test_api, name='test_api'),
+    path('set-language/', views.set_language_api, name='set_language_api'),
 ]

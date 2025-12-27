@@ -1,39 +1,120 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Bus, Menu, X, User, LogOut, Settings, BookOpen } from 'lucide-react';
+import { Bus, Menu, X, User, LogOut, Settings, BookOpen, Globe } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useTranslation } from '../../utils/TranslationContext';
 import Login from "../../pages/Login.jsx";
 import Register from "../../pages/Register.jsx";
 
 const Header = ({
   showLogin, closeLoginModal,
   showRegister, openRegisterModal, closeRegisterModal,
-  loginRedirect, setLoginRedirect,setShowLogin
+  loginRedirect, setLoginRedirect, setShowLogin
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
   const { user, logout, isAuthenticated } = useAuth();
+  const { t, language, changeLanguage } = useTranslation();
   const location = useLocation();
-
   const isActive = (path) => location.pathname === path;
 
   const handleLogout = () => {
     logout();
     setIsUserMenuOpen(false);
   };
+  // Add click outside handler for language menu
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (isLangMenuOpen && !event.target.closest('.language-menu-container')) {
+        setIsLangMenuOpen(false);
+      }
 
-  // commented new states for future use
-  const [showSettings, setShowSettings] = useState(false);
-  const [otpForSettings, setOtpForSettings] = useState('');
-  const [newPasswordSettings, setNewPasswordSettings] = useState('');
-  const [settingsMessage, setSettingsMessage] = useState('');
-  const [settingsStep, setSettingsStep] = useState(1);
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isLangMenuOpen]);
+
+  // Add click outside handler for user menu
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (isUserMenuOpen && !event.target.closest('.user-menu-container')) {
+        setIsUserMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isUserMenuOpen]);
+
+  useEffect(() => {
+    console.log('Current language in Header:', language);
+    console.log('Current translation of "home":', t('home'));
+  }, [language, t]);
 
   // helper to open login modal with redirect
   const openLoginWithRedirect = (redirectTo = '/') => {
     setLoginRedirect(redirectTo);
     closeLoginModal(); // ensures modal state is consistent
     setShowLogin(true);
+  };
+
+  const handleLanguageChange = async (langCode) => {
+    setIsLangMenuOpen(false);
+
+    try {
+      console.log('Changing language to:', langCode);
+
+      const response = await fetch('http://127.0.0.1:8000/api/set-language/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCsrfToken(),
+        },
+        credentials: 'include',
+        body: JSON.stringify({ language: langCode }),
+      });
+
+      console.log('Response status:', response.status);
+
+      const data = await response.json();
+      console.log('API Response:', data);
+
+      if (data.success) {
+        console.log('Language changed successfully:', data);
+        // Update React context - this will trigger re-render of all components
+        changeLanguage(langCode);
+        // Store in localStorage
+        localStorage.setItem('language', langCode);
+        // Show success message
+        alert(`Language changed to ${langCode === 'en' ? 'English' : 'Amharic'}`);
+        // NO PAGE RELOAD - React will update everything
+      } else {
+        console.error('Language change failed:', data.error);
+        alert('Failed to change language: ' + data.error);
+      }
+    } catch (error) {
+      console.error('Error changing language:', error);
+      alert('Error: ' + error.message);
+    }
+  };
+
+  // Helper function to get CSRF token
+  const getCsrfToken = () => {
+    const name = 'csrftoken';
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+      const cookies = document.cookie.split(';');
+      for (let i = 0; i < cookies.length; i++) {
+        const cookie = cookies[i].trim();
+        if (cookie.substring(0, name.length + 1) === (name + '=')) {
+          cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+          break;
+        }
+      }
+    }
+    return cookieValue;
   };
 
   return (
@@ -54,13 +135,13 @@ const Header = ({
               to="/"
               className={`${isActive('/') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} transition-colors font-medium`}
             >
-              Home
+              {t('home')}
             </Link>
             <Link
               to="/search"
               className={`${isActive('/search') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} transition-colors font-medium`}
             >
-              Search Buses
+              {t('search_buses')}
             </Link>
 
             {/* My Bookings link - always rendered */}
@@ -69,14 +150,14 @@ const Header = ({
                 to="/bookings"
                 className={`${isActive('/bookings') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} transition-colors font-medium`}
               >
-                My Bookings
+                {t('my_bookings')}
               </Link>
             ) : (
               <button
                 onClick={() => openLoginWithRedirect('/bookings')}
                 className="text-gray-300 hover:text-golden-400 transition-colors font-medium"
               >
-                My Bookings
+                {t('my_bookings')}
               </button>
             )}
 
@@ -84,14 +165,47 @@ const Header = ({
               to="/contact"
               className={`${isActive('/contact') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} transition-colors font-medium`}
             >
-              Contact
+              {t('contact')}
             </Link>
           </nav>
 
-          {/* User Menu */}
+          {/* User Menu & Language Switcher */}
           <div className="flex items-center space-x-4">
+            {/* Language Switcher */}
+            <div className="relative language-menu-container">
+              <button
+                onClick={() => setIsLangMenuOpen(!isLangMenuOpen)}
+                className="flex items-center space-x-1 text-gray-300 hover:text-golden-400 transition-colors p-2 rounded-full hover:bg-gray-800"
+                title={t('language')}
+              >
+                <Globe className="h-5 w-5" />
+              </button>
+
+              {isLangMenuOpen && (
+                <div className="absolute right-0 mt-2 w-48 bg-gray-900 rounded-lg shadow-lg border border-gray-700 z-50">
+                  <div className="py-1">
+                    <button
+                      onClick={() => handleLanguageChange('en')}
+                      className="flex items-center w-full px-4 py-3 text-sm text-gray-300 hover:bg-gray-800 hover:text-golden-400"
+                    >
+                      <span className="mr-3">🇺🇸</span>
+                      English
+                    </button>
+
+                    <button
+                      onClick={() => handleLanguageChange('am')}
+                      className="flex items-center w-full px-4 py-3 text-sm text-gray-300 hover:bg-gray-800 hover:text-golden-400"
+                    >
+                      <span className="mr-3">🇪🇹</span>
+                      አማርኛ (Amharic)
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {isAuthenticated ? (
-              <div className="relative">
+              <div className="relative user-menu-container">
                 <button
                   onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
                   className="flex items-center space-x-2 text-gray-300 hover:text-golden-400 transition-colors"
@@ -109,13 +223,13 @@ const Header = ({
                         className="flex items-center px-4 py-2 text-sm text-gray-300 hover:bg-gray-800 hover:text-golden-400 w-full"
                         onClick={() => setIsUserMenuOpen(false)}
                       >
-                        <Settings className="h-4 w-4 mr-2" /> Settings
+                        <Settings className="h-4 w-4 mr-2" /> {t('settings')}
                       </Link>
                       <button
                         onClick={handleLogout}
                         className="flex items-center px-4 py-2 text-sm text-gray-300 hover:bg-gray-800 hover:text-golden-400 w-full"
                       >
-                        <LogOut className="h-4 w-4 mr-2" /> Logout
+                        <LogOut className="h-4 w-4 mr-2" /> {t('logout')}
                       </button>
                     </div>
                   </div>
@@ -127,13 +241,13 @@ const Header = ({
                   onClick={() => openLoginWithRedirect('/')}
                   className="bg-golden-600 hover:bg-golden-700 text-black px-4 py-2 rounded-md font-medium transition-colors"
                 >
-                  Login
+                  {t('login')}
                 </button>
                 <button
                   onClick={openRegisterModal}
                   className="bg-golden-600 hover:bg-golden-700 text-black px-4 py-2 rounded-md font-medium transition-colors"
                 >
-                  Register
+                  {t('register')}
                 </button>
               </div>
             )}
@@ -157,14 +271,14 @@ const Header = ({
                 className={`${isActive('/') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} block px-3 py-2 rounded-md text-base font-medium transition-colors`}
                 onClick={() => setIsMenuOpen(false)}
               >
-                Home
+                {t('home')}
               </Link>
               <Link
                 to="/search"
                 className={`${isActive('/search') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} block px-3 py-2 rounded-md text-base font-medium transition-colors`}
                 onClick={() => setIsMenuOpen(false)}
               >
-                Search Buses
+                {t('search_buses')}
               </Link>
 
               {isAuthenticated && user?.role === 'customer' ? (
@@ -173,14 +287,14 @@ const Header = ({
                   className={`${isActive('/bookings') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} block px-3 py-2 rounded-md text-base font-medium transition-colors`}
                   onClick={() => setIsMenuOpen(false)}
                 >
-                  My Bookings
+                  {t('my_bookings')}
                 </Link>
               ) : (
                 <button
                   onClick={() => { setIsMenuOpen(false); openLoginWithRedirect('/bookings'); }}
                   className="block w-full text-left px-3 py-2 rounded-md text-base font-medium text-gray-300 hover:text-golden-400 transition-colors"
                 >
-                  My Bookings
+                  {t('my_bookings')}
                 </button>
               )}
 
@@ -189,7 +303,7 @@ const Header = ({
                 className={`${isActive('/contact') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} block px-3 py-2 rounded-md text-base font-medium transition-colors`}
                 onClick={() => setIsMenuOpen(false)}
               >
-                Contact
+                {t('contact')}
               </Link>
             </div>
           </div>

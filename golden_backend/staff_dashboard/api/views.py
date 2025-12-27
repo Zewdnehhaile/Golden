@@ -80,11 +80,10 @@ def staff_home(request):
         is_read=False
     ).count()
     
-    # Recent unread notifications
-    recent_unread_notifications = Notification.objects.filter(
-        user=request.user,
-        is_read=False
-    ).order_by('-created_at')[:5]
+    # Recent notifications (both read and unread)
+    recent_notifications = Notification.objects.filter(
+        user=request.user
+    ).order_by('-created_at')[:10]
     
     context = {
         'counts': {
@@ -100,11 +99,10 @@ def staff_home(request):
         'ethiopian_date': ethiopian_date,
         'today': today,
         'unread_count': unread_notifications_count,
-        'recent_notifications': recent_unread_notifications,
+        'recent_notifications': recent_notifications,
     }
     
     return render(request, 'staff_dashboard/home.html', context)
-
 # Schedule Management
 @staff_required
 def schedule_list(request):
@@ -361,7 +359,7 @@ def process_refund(request, refund_id):
             title='Medical Refund Processed',
             message=f'Medical refund #{refund.id} approved and processed. Amount: {refund.requested_amount} ETB.',
             related_refund=refund,
-            is_read=True
+            is_read=False
         )
         
         messages.success(request, f'Medical refund #{refund.id} approved and processed! Refund ID: {stripe_refund.id}')
@@ -517,7 +515,7 @@ def create_manual_refund(request):
                                         'schedule_details': f"{schedule.route.departure} to {schedule.route.destination} on {schedule.departure_time.strftime('%B %d, %Y')}"
                                     }
                                     
-                                    html_message = render_to_string('email/refund_processed.html', context)
+                                    html_message = render_to_string('staff_dashboard/email/refund_processed.html', context)
                                     plain_message = f'Your refund has been processed due to schedule cancellation.\nAmount: {refund_amount} ETB\nRefund ID: {stripe_refund.id}\nSchedule: {schedule.route.departure} to {schedule.route.destination}\nMoney will appear in 5-10 business days.'
                                     
                                     send_mail(

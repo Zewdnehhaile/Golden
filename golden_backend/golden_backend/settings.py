@@ -41,6 +41,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
+    'django.middleware.locale.LocaleMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -62,6 +63,7 @@ TEMPLATES = [
         'OPTIONS': {
             'context_processors': [
                 'django.template.context_processors.debug',
+                'django.template.context_processors.i18n',
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
@@ -87,6 +89,8 @@ DATABASES = {
         },
         'TIME_ZONE': 'Africa/Addis_Ababa',
         'USE_TZ': True,
+        'USE_I18N': True,
+        'USE_L10N': True,
     }
 }
 USE_I18N = True
@@ -108,8 +112,11 @@ AUTH_PASSWORD_VALIDATORS = [
 
 # Internationalization
 LANGUAGE_CODE = 'en-us'
-
-
+# Supported languages
+LANGUAGES = [
+    ('en', 'English'),
+    ('am', 'Amharic'),  # Amharic language code
+]
 # Static files
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [
@@ -183,3 +190,10 @@ CSRF_TRUSTED_ORIGINS = [
 LOGIN_URL = '/staff/login/'
 LOGIN_REDIRECT_URL = '/staff/'
 LOGOUT_REDIRECT_URL = '/staff/login/'
+# Locale paths - create a locale directory in your project root
+LOCALE_PATHS = [
+    os.path.join(BASE_DIR, 'locale'),
+]
+# Media files
+MEDIA_URL = '/media/'
+MEDIA_ROOT = os.path.join(BASE_DIR, 'media')

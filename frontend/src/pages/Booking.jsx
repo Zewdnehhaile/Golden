@@ -806,6 +806,41 @@ const Booking = () => {
     }
   };
 
+  // Add this function before handlePaymentSuccess
+  const checkSeatAvailability = async (scheduleId, seatNumbers) => {
+    try {
+      const response = await fetch(`http://localhost:8000/api/schedules/${scheduleId}/seats/`);
+      if (!response.ok) throw new Error('Failed to fetch seat data');
+
+      const data = await response.json();
+      if (!data.success) throw new Error(data.message);
+
+      // Check if our selected seats are still available
+      const unavailableSeats = [];
+      seatNumbers.forEach(seatNum => {
+        const seat = data.seats.find(s => s.seat_number === seatNum);
+        if (seat && seat.is_booked) {
+          unavailableSeats.push(seatNum);
+        }
+      });
+
+      return {
+        success: unavailableSeats.length === 0,
+        unavailableSeats: unavailableSeats,
+        message: unavailableSeats.length > 0
+          ? `Seats ${unavailableSeats.join(', ')} are no longer available`
+          : 'All seats available'
+      };
+    } catch (error) {
+      console.error('Seat check error:', error);
+      return {
+        success: false,
+        error: error.message,
+        message: 'Failed to check seat availability'
+      };
+    }
+  };
+
   const handlePaymentSuccess = async () => {
     try {
       console.log("✅ Payment successful, confirming with backend...");
@@ -815,9 +850,25 @@ const Booking = () => {
         return seat ? seat.seatNumber : parseInt(seatId);
       });
 
+      const scheduleIdToUse = scheduleId || parseInt(busId);
+
+      // 🔥 NEW: Check seats before confirming payment
+      console.log("🔍 Checking seat availability before confirmation...");
+      const seatCheck = await checkSeatAvailability(scheduleIdToUse, seatNumbers);
+
+      if (!seatCheck.success) {
+        console.error("❌ Seat conflict detected:", seatCheck.message);
+        alert(`❌ Seat conflict!\n\n${seatCheck.message}\n\nPlease select different seats.`);
+        // Refresh the page to show updated seat map
+        window.location.reload();
+        return;
+      }
+
+      console.log("✅ Seats confirmed available:", seatNumbers);
+
       console.log("📤 Confirming booking with:", {
         payment_intent_id: paymentIntentId,
-        schedule_id: scheduleId || parseInt(busId),
+        schedule_id: scheduleIdToUse,
         seat_numbers: seatNumbers,
         ticket_type: ticketType
       });
@@ -830,7 +881,7 @@ const Booking = () => {
         },
         body: JSON.stringify({
           payment_intent_id: paymentIntentId,
-          schedule_id: scheduleId || parseInt(busId),
+          schedule_id: scheduleIdToUse,
           seat_numbers: seatNumbers,
           ticket_type: ticketType
         })
@@ -878,8 +929,8 @@ const Booking = () => {
         alert(`❌ Booking Limit: ${error.message}`);
         navigate('/bookings');
       }
-      else if (error.message && (error.message.includes('Seat') || error.message.includes('already taken') || error.message.includes('already booked'))) {
-        alert(`❌ Seat Conflict: ${error.message}`);
+      else if (error.message && (error.message.includes('Seat') || error.message.includes('already taken') || error.message.includes('already booked') || error.message.includes('Duplicate entry'))) {
+        alert(`❌ Seat Conflict: ${error.message}\n\nPlease refresh the page and select different seats.`);
         window.location.reload();
       }
       else if (error.message && error.message.includes('unpublished schedule')) {

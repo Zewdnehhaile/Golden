@@ -51,10 +51,6 @@ class Schedule(models.Model):
     def __str__(self):
         return f"{self.bus} - {self.route}"
 
-    # In core/models.py - Add to Schedule model
-    # Note: The original code had two identical methods: get_ethiopian_departure_time. 
-    # The first one is kept as a robust version using the external calendar utility.
-
     def get_ethiopian_departure_time(self):
         """Convert departure time to Ethiopian format in Amharic"""
         try:

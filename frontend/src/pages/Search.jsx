@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { MapPin, Calendar, Clock, Users, Filter, ChevronDown, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useTranslation } from '../utils/TranslationContext';
 
 const Search = ({ openLoginModal }) => {
+  const { t } = useTranslation();
   const { isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  console.log("🔍 Search.jsx - openLoginModal prop received:", typeof openLoginModal);
-  console.log("🔍 Search.jsx - openLoginModal is function:", typeof openLoginModal === 'function');
+
   // State variables
   const [buses, setBuses] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -78,10 +79,7 @@ const Search = ({ openLoginModal }) => {
   const convertToLocalTime = (utcDateTime) => {
     try {
       const date = new Date(utcDateTime);
-
-      // Ethiopia is UTC+3, so add 3 hours
       const ethiopianTime = new Date(date.getTime() + (3 * 60 * 60 * 1000));
-
       return ethiopianTime;
     } catch (error) {
       console.error('Error converting time:', error);
@@ -124,7 +122,6 @@ const Search = ({ openLoginModal }) => {
     try {
       const departure = convertToLocalTime(departureUTC);
       const arrival = convertToLocalTime(arrivalUTC);
-
       const durationMs = arrival - departure;
       const durationHours = Math.floor(durationMs / (1000 * 60 * 60));
       const durationMinutes = Math.floor((durationMs % (1000 * 60 * 60)) / (1000 * 60));
@@ -162,14 +159,10 @@ const Search = ({ openLoginModal }) => {
   // Fetch published schedules from API
   const fetchSchedules = async () => {
     try {
-      console.log('🔍 STARTING fetchSchedules');
-      console.log('🔍 Parameters:', { from, to, date });
-
       setLoading(true);
 
       // Don't fetch if search parameters are not valid
       if (!from || !to) {
-        console.log('🔍 Search parameters missing, not fetching');
         setBuses([]);
         setLoading(false);
         return;
@@ -178,36 +171,22 @@ const Search = ({ openLoginModal }) => {
       // Build query parameters based on search
       let apiUrl = "http://localhost:8000/api/schedules/";
       const params = new URLSearchParams();
-
-      // Always filter by published
       params.append('published', 'true');
-
-      // Add search filters
       if (from) params.append('departure', from);
       if (to) params.append('destination', to);
-
-      // Add date parameter for filtering on frontend
-      if (date) {
-        params.append('date', date);
-      }
+      if (date) params.append('date', date);
 
       if (params.toString()) {
         apiUrl += `?${params.toString()}`;
       }
 
-      console.log('🔍 FETCHING FROM URL:', apiUrl);
-      console.log('🔍 Full URL with params:', apiUrl);
-
       // Create AbortController for timeout
       const controller = new AbortController();
       const timeoutId = setTimeout(() => {
-        console.log('🔍 Request timeout after 15 seconds');
         controller.abort();
       }, 15000);
 
       try {
-        console.log('🔍 Making fetch request...');
-
         const response = await fetch(apiUrl, {
           signal: controller.signal,
           method: 'GET',
@@ -216,46 +195,22 @@ const Search = ({ openLoginModal }) => {
             'Content-Type': 'application/json',
           },
           mode: 'cors',
-          credentials: 'same-origin' // Changed from 'include' to 'same-origin'
+          credentials: 'same-origin'
         });
 
         clearTimeout(timeoutId);
 
-        console.log('🔍 RESPONSE RECEIVED');
-        console.log('🔍 Status:', response.status);
-        console.log('🔍 Status Text:', response.statusText);
-        console.log('🔍 OK:', response.ok);
-        console.log('🔍 Headers:', Object.fromEntries(response.headers.entries()));
-
         if (!response.ok) {
-          console.error('🔍 RESPONSE NOT OK');
-
-          // Try to get error message from response
           let errorMessage = `HTTP error! status: ${response.status}`;
-          let errorDetails = '';
-
           try {
-            // First try to parse as JSON
             const errorData = await response.json();
-            console.error('🔍 Error data (JSON):', errorData);
             errorMessage = errorData.message || errorMessage;
-            errorDetails = JSON.stringify(errorData, null, 2);
           } catch (jsonError) {
-            console.error('🔍 Could not parse error as JSON:', jsonError);
             try {
-              // Try to get text
-              const errorText = await response.text();
-              console.error('🔍 Error data (Text):', errorText);
-              errorDetails = errorText;
-            } catch (textError) {
-              console.error('🔍 Could not get error text:', textError);
-            }
+              await response.text();
+            } catch (textError) {}
           }
 
-          console.error('🔍 Full error:', errorMessage);
-          console.error('🔍 Error details:', errorDetails);
-
-          // Show user-friendly error
           if (response.status === 500) {
             throw new Error('Server error. Please try again later.');
           } else if (response.status === 404) {
@@ -265,16 +220,10 @@ const Search = ({ openLoginModal }) => {
           }
         }
 
-        // Parse successful response
-        console.log('🔍 Parsing response JSON...');
         const data = await response.json();
-        console.log('🔍 API RESPONSE DATA:', data);
-        console.log('🔍 Success:', data.success);
-        console.log('🔍 Count:', data.count);
 
         // Check if API returned success
         if (!data.success) {
-          console.error('🔍 API returned success=false:', data.message);
           setBuses([]);
           setHasSearched(true);
           return;
@@ -282,45 +231,25 @@ const Search = ({ openLoginModal }) => {
 
         // Check if schedules is an array
         if (!Array.isArray(data.schedules)) {
-          console.error('🔍 API response schedules is not an array:', data);
           setBuses([]);
           setHasSearched(true);
           return;
         }
 
-        console.log('🔍 Number of schedules from API:', data.schedules.length);
-
         // Filter schedules that match the selected DATE
         const filteredByDate = data.schedules.filter(schedule => {
-          if (!schedule.departure_time) {
-            console.warn('🔍 Schedule has no departure_time:', schedule.id);
-            return false;
-          }
-
+          if (!schedule.departure_time) return false;
           try {
             const scheduleDate = new Date(schedule.departure_time).toISOString().split('T')[0];
             const searchDate = date;
-
-            console.log('🔍 Comparing dates:', {
-              scheduleDate,
-              searchDate,
-              matches: scheduleDate === searchDate,
-              scheduleId: schedule.id
-            });
-
             return scheduleDate === searchDate;
           } catch (error) {
-            console.error('🔍 Error parsing date for schedule:', schedule.id, error);
             return false;
           }
         });
 
-        console.log('🔍 After date filtering:', filteredByDate.length, 'schedules');
-
         // Convert backend schedule format → frontend UI format
         const formatted = filteredByDate.map(item => {
-          console.log('🔍 Processing schedule:', item.id);
-
           // Calculate duration
           const duration = calculateDuration(item.departure_time, item.arrival_time);
 
@@ -369,47 +298,25 @@ const Search = ({ openLoginModal }) => {
             publishedAt: item.published_at || new Date().toISOString()
           };
 
-          console.log('🔍 Formatted bus:', formattedBus.id, formattedBus.busNumber);
           return formattedBus;
         });
-
-        console.log('🔍 Final formatted buses:', formatted.length);
-        console.log('🔍 Formatted buses details:', formatted);
 
         setBuses(formatted);
         setHasSearched(true);
 
-        if (formatted.length === 0) {
-          console.log('🔍 No buses found after filtering');
-        }
-
       } catch (fetchError) {
-        console.error('🔍 FETCH ERROR:', fetchError);
-        console.error('🔍 Error name:', fetchError.name);
-        console.error('🔍 Error message:', fetchError.message);
-        console.error('🔍 Error stack:', fetchError.stack);
-
         // Show empty results on error
         setBuses([]);
         setHasSearched(true);
-
-        // Show error to user (you can add a state for this)
-        console.error('Error loading schedules. Please check the console for details.');
-
       } finally {
         clearTimeout(timeoutId);
       }
 
     } catch (error) {
-      console.error("🔍 Outer catch error:", error);
-      console.error("🔍 Error details:", error.message);
-
       // Show empty results on error
       setBuses([]);
       setHasSearched(true);
-
     } finally {
-      console.log('🔍 Setting loading to false');
       setLoading(false);
     }
   };
@@ -443,7 +350,6 @@ const Search = ({ openLoginModal }) => {
     }
 
     const newSearchParams = new URLSearchParams();
-
     newSearchParams.set('from', formData.from);
     newSearchParams.set('to', formData.to);
     newSearchParams.set('date', formData.date || today);
@@ -541,7 +447,7 @@ const Search = ({ openLoginModal }) => {
           </div>
           <div className="flex items-center space-x-2 text-gray-300">
             <Users className="h-4 w-4" />
-            <span>{passengers} Passenger{parseInt(passengers) > 1 ? 's' : ''}</span>
+            <span>{passengers} {t('passengers')}</span>
           </div>
         </div>
         <button
@@ -549,7 +455,7 @@ const Search = ({ openLoginModal }) => {
           className="flex items-center text-gray-400 hover:text-white text-sm"
         >
           <X className="h-4 w-4 mr-1" />
-          Clear Search
+          {t('clear')}
         </button>
       </div>
     );
@@ -562,7 +468,7 @@ const Search = ({ openLoginModal }) => {
           <div className="animate-bounce-subtle text-golden-500 mb-4">
             <div className="w-16 h-16 border-4 border-golden-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
           </div>
-          <p className="text-white text-lg">Searching for available buses...</p>
+          <p className="text-white text-lg">{t('loading')}</p>
           <p className="text-gray-400 text-sm mt-2">Fetching schedules for {date}</p>
         </div>
       </div>
@@ -582,7 +488,7 @@ const Search = ({ openLoginModal }) => {
               {/* Departure Location - REQUIRED */}
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Departure From *
+                  {t('from')} *
                 </label>
                 <select
                   name="from"
@@ -591,17 +497,17 @@ const Search = ({ openLoginModal }) => {
                   required
                   className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-golden-500"
                 >
-                  <option value="">Select Departure City</option>
+                  <option value="">{t('from')}</option>
                   {commonEthiopianCities.map(city => (
                     <option key={city} value={city}>
-                      {city}
+                      {t(city.toLowerCase().replace(/ /g, '_'))}
                     </option>
                   ))}
                 </select>
                 {formData.from && (
                   <div className="text-xs text-green-400 mt-1 flex items-center">
                     <MapPin className="h-3 w-3 mr-1" />
-                    Selected: {formData.from}
+                    {t('selected')}: {t(formData.from.toLowerCase().replace(/ /g, '_'))}
                   </div>
                 )}
               </div>
@@ -609,7 +515,7 @@ const Search = ({ openLoginModal }) => {
               {/* Arrival Location - REQUIRED */}
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Arrival To *
+                  {t('to')} *
                 </label>
                 <select
                   name="to"
@@ -618,17 +524,17 @@ const Search = ({ openLoginModal }) => {
                   required
                   className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-golden-500"
                 >
-                  <option value="">Select Arrival City</option>
+                  <option value="">{t('to')}</option>
                   {commonEthiopianCities.map(city => (
                     <option key={city} value={city}>
-                      {city}
+                      {t(city.toLowerCase().replace(/ /g, '_'))}
                     </option>
                   ))}
                 </select>
                 {formData.to && (
                   <div className="text-xs text-green-400 mt-1 flex items-center">
                     <MapPin className="h-3 w-3 mr-1" />
-                    Selected: {formData.to}
+                    {t('selected')}: {t(formData.to.toLowerCase().replace(/ /g, '_'))}
                   </div>
                 )}
               </div>
@@ -636,7 +542,7 @@ const Search = ({ openLoginModal }) => {
               {/* Date Picker - Today to future only */}
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Travel Date *
+                  {t('travel_date')} *
                 </label>
                 <input
                   type="date"
@@ -663,7 +569,7 @@ const Search = ({ openLoginModal }) => {
               {/* Passengers - Max 6 */}
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Passengers *
+                  {t('passengers')} *
                 </label>
                 <select
                   name="passengers"
@@ -672,13 +578,13 @@ const Search = ({ openLoginModal }) => {
                   className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-golden-500"
                 >
                   {[1, 2, 3, 4, 5, 6].map(num => (
-                    <option key={num} value={num}>{num} {num === 1 ? 'Passenger' : 'Passengers'}</option>
+                    <option key={num} value={num}>{num} {t('passengers')}</option>
                   ))}
                 </select>
                 {formData.passengers && (
                   <div className="text-xs text-purple-400 mt-1 flex items-center">
                     <Users className="h-3 w-3 mr-1" />
-                    {formData.passengers} {formData.passengers === '1' ? 'Person' : 'People'}
+                    {formData.passengers} {t('passengers')}
                   </div>
                 )}
               </div>
@@ -691,7 +597,7 @@ const Search = ({ openLoginModal }) => {
                 className="text-golden-500 hover:text-golden-400 text-sm flex items-center"
               >
                 <Filter className="h-4 w-4 mr-2" />
-                Advanced Filters {showFilters ? '(Hide)' : '(Show)'}
+                {t('advanced_filters')} {showFilters ? `(${t('hide')})` : `(${t('show')})`}
               </button>
 
               <div className="space-x-3">
@@ -700,14 +606,14 @@ const Search = ({ openLoginModal }) => {
                   onClick={clearSearch}
                   className="bg-gray-800 hover:bg-gray-700 text-white font-medium py-2 px-6 rounded-lg border border-gray-600 transition-colors"
                 >
-                  Clear
+                  {t('clear')}
                 </button>
                 <button
                   type="submit"
                   className="bg-golden-600 hover:bg-golden-700 text-black font-semibold py-2 px-8 rounded-lg transition-colors"
                   disabled={!formData.from || !formData.to || !formData.date}
                 >
-                  Search Buses
+                  {t('search_buses')}
                 </button>
               </div>
             </div>
@@ -718,7 +624,7 @@ const Search = ({ openLoginModal }) => {
                 {/* Price Range */}
                 <div>
                   <label className="block text-sm font-medium text-gray-300 mb-2">
-                    Price Range (ETB)
+                    {t('price')} {t('range')} (ETB)
                   </label>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-sm text-gray-400">ETB {filters.priceRange[0]}</span>
@@ -734,24 +640,24 @@ const Search = ({ openLoginModal }) => {
                     className="w-full"
                   />
                   <div className="text-center mt-2">
-                    <span className="text-golden-500 text-sm">Up to ETB {filters.priceRange[1]}</span>
+                    <span className="text-golden-500 text-sm">{t('up_to')} ETB {filters.priceRange[1]}</span>
                   </div>
                 </div>
 
                 {/* Sort By */}
                 <div>
                   <label className="block text-sm font-medium text-gray-300 mb-2">
-                    Sort By
+                    {t('sort_by')}
                   </label>
                   <select
                     value={filters.sortBy}
                     onChange={(e) => setFilters({ ...filters, sortBy: e.target.value })}
                     className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-golden-500"
                   >
-                    <option value="departure_time">Departure Time (Earliest First)</option>
-                    <option value="price_low">Price (Low to High)</option>
-                    <option value="price_high">Price (High to Low)</option>
-                    <option value="duration">Journey Duration (Shortest First)</option>
+                    <option value="departure_time">{t('departure_time')} ({t('earliest_first')})</option>
+                    <option value="price_low">{t('price_low_high')}</option>
+                    <option value="price_high">{t('price_high_low')}</option>
+                    <option value="duration">{t('duration')} ({t('shortest_first')})</option>
                   </select>
                 </div>
               </div>
@@ -761,7 +667,7 @@ const Search = ({ openLoginModal }) => {
           {/* Quick Search Suggestions */}
           {!hasSearched && (
             <div className="mt-6 pt-6 border-t border-gray-700">
-              <h4 className="text-sm font-medium text-gray-300 mb-3">Popular Routes:</h4>
+              <h4 className="text-sm font-medium text-gray-300 mb-3">{t('popular_routes')}:</h4>
               <div className="flex flex-wrap gap-2">
                 {[
                   { from: 'Addis Ababa', to: 'Dire Dawa' },
@@ -784,7 +690,7 @@ const Search = ({ openLoginModal }) => {
                     }}
                     className="text-xs bg-gray-800 hover:bg-gray-700 text-gray-300 px-3 py-1.5 rounded-lg border border-gray-600 transition-colors"
                   >
-                    {route.from} → {route.to}
+                    {t(route.from.toLowerCase().replace(/ /g, '_'))} → {t(route.to.toLowerCase().replace(/ /g, '_'))}
                   </button>
                 ))}
               </div>
@@ -798,19 +704,19 @@ const Search = ({ openLoginModal }) => {
             {/* Filters Sidebar */}
             <div className="lg:col-span-1">
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-700 sticky top-24">
-                <h3 className="text-lg font-semibold text-white mb-4">Filters</h3>
+                <h3 className="text-lg font-semibold text-white mb-4">{t('filters')}</h3>
 
                 {/* Departure Time Filter */}
                 <div className="mb-6">
                   <label className="block text-sm font-medium text-gray-300 mb-2">
-                    Departure Time
+                    {t('departure_time')}
                   </label>
                   <div className="space-y-2">
                     {[
-                      { value: 'any', label: 'Any Time' },
-                      { value: 'morning', label: 'Morning (06:00 - 11:59)' },
-                      { value: 'afternoon', label: 'Afternoon (12:00 - 17:59)' },
-                      { value: 'evening', label: 'Evening (18:00 - 23:59)' }
+                      { value: 'any', label: t('any_time') },
+                      { value: 'morning', label: `${t('morning')} (06:00 - 11:59)` },
+                      { value: 'afternoon', label: `${t('afternoon')} (12:00 - 17:59)` },
+                      { value: 'evening', label: `${t('evening')} (18:00 - 23:59)` }
                     ].map(option => (
                       <label key={option.value} className="flex items-center">
                         <input
@@ -829,11 +735,11 @@ const Search = ({ openLoginModal }) => {
 
                 {/* Available Buses Count */}
                 <div className="mb-6 p-3 bg-gray-800 rounded-lg">
-                  <div className="text-sm text-gray-400">Showing</div>
+                  <div className="text-sm text-gray-400">{t('showing')}</div>
                   <div className="text-xl font-bold text-golden-500">{filteredBuses.length}</div>
-                  <div className="text-sm text-gray-400">available bus{filteredBuses.length !== 1 ? 'es' : ''}</div>
+                  <div className="text-sm text-gray-400">{t('available_buses')}</div>
                   <div className="text-xs text-green-400 mt-1">
-                    All with available seats
+                    {t('all_with_available_seats')}
                   </div>
                 </div>
 
@@ -846,7 +752,7 @@ const Search = ({ openLoginModal }) => {
                   })}
                   className="w-full py-2 bg-gray-800 hover:bg-gray-700 text-white rounded-lg border border-gray-600 transition-colors text-sm"
                 >
-                  Reset Filters
+                  {t('reset_filters')}
                 </button>
               </div>
             </div>
@@ -855,11 +761,11 @@ const Search = ({ openLoginModal }) => {
             <div className="lg:col-span-3">
               <div className="mb-4 flex justify-between items-center">
                 <p className="text-gray-300">
-                  Found {filteredBuses.length} bus{filteredBuses.length !== 1 ? 'es' : ''} from {from} to {to} on {date}
+                  {t('found')} {filteredBuses.length} {t('bus')}{filteredBuses.length !== 1 ? 'es' : ''} {t('from')} {t(from.toLowerCase().replace(/ /g, '_'))} {t('to')} {t(to.toLowerCase().replace(/ /g, '_'))} {t('on')} {date}
                 </p>
                 <div className="text-sm text-gray-400 flex items-center">
                   <div className="w-2 h-2 bg-green-500 rounded-full mr-2"></div>
-                  Showing published schedules with available seats
+                  {t('showing_published_schedules')}
                 </div>
               </div>
 
@@ -882,11 +788,11 @@ const Search = ({ openLoginModal }) => {
                               bus.availableSeats > 0 ? 'bg-yellow-900/30 text-yellow-400' :
                                 'bg-red-900/30 text-red-400'
                               }`}>
-                              {bus.availableSeats} of {bus.totalSeats} seats available
+                              {bus.availableSeats} {t('of')} {bus.totalSeats} {t('seats_available')}
                             </span>
                             <div className="text-xs mt-1">
-                              {bus.availableSeats > 10 && <span className="text-green-400">Good availability</span>}
-                              {bus.availableSeats <= 10 && bus.availableSeats > 0 && <span className="text-yellow-400">Limited seats</span>}
+                              {bus.availableSeats > 10 && <span className="text-green-400">{t('good_availability')}</span>}
+                              {bus.availableSeats <= 10 && bus.availableSeats > 0 && <span className="text-yellow-400">{t('limited_seats')}</span>}
                             </div>
                           </div>
                         </div>
@@ -894,26 +800,26 @@ const Search = ({ openLoginModal }) => {
                         {/* Schedule Times */}
                         <div className="grid grid-cols-3 gap-3">
                           <div className="bg-gray-800 p-3 rounded-lg">
-                            <div className="text-xs text-gray-400 mb-1">Departure</div>
+                            <div className="text-xs text-gray-400 mb-1">{t('departure')}</div>
                             <div className="text-white">
                               <div className="font-semibold text-lg">{bus.departure.time}</div>
-                              <div className="text-xs text-gray-400 mt-1">{bus.departure.date} • {bus.route.from}</div>
+                              <div className="text-xs text-gray-400 mt-1">{bus.departure.date} • {t(bus.route.from.toLowerCase().replace(/ /g, '_'))}</div>
                             </div>
                           </div>
 
                           <div className="bg-gray-800 p-3 rounded-lg">
-                            <div className="text-xs text-gray-400 mb-1">Arrival</div>
+                            <div className="text-xs text-gray-400 mb-1">{t('arrival')}</div>
                             <div className="text-white">
                               <div className="font-semibold text-lg">{bus.arrival.time}</div>
-                              <div className="text-xs text-gray-400 mt-1">{bus.arrival.date} • {bus.route.to}</div>
+                              <div className="text-xs text-gray-400 mt-1">{bus.arrival.date} • {t(bus.route.to.toLowerCase().replace(/ /g, '_'))}</div>
                             </div>
                           </div>
 
                           <div className="bg-gray-800 p-3 rounded-lg">
-                            <div className="text-xs text-gray-400 mb-1">Duration</div>
+                            <div className="text-xs text-gray-400 mb-1">{t('duration')}</div>
                             <div className="text-white">
                               <div className="font-semibold text-lg">{bus.duration}</div>
-                              <div className="text-xs text-gray-400 mt-1">{bus.route.distance} km • Direct</div>
+                              <div className="text-xs text-gray-400 mt-1">{bus.route.distance} km • {t('direct')}</div>
                             </div>
                           </div>
                         </div>
@@ -924,7 +830,7 @@ const Search = ({ openLoginModal }) => {
                             onClick={() => toggleDetails(bus.scheduleId)}
                             className="text-golden-500 hover:text-golden-400 text-sm flex items-center"
                           >
-                            <span>View Schedule Details</span>
+                            <span>{t('view_schedule_details')}</span>
                             <ChevronDown className={`w-4 h-4 ml-1 transition-transform ${showDetails[bus.scheduleId] ? 'rotate-180' : ''}`} />
                           </button>
 
@@ -932,31 +838,31 @@ const Search = ({ openLoginModal }) => {
                             <div className="mt-3 bg-gray-800 rounded-lg p-4 border border-gray-700">
                               <div className="grid grid-cols-2 gap-4">
                                 <div>
-                                  <div className="text-xs text-gray-400 mb-1">Departure Details</div>
+                                  <div className="text-xs text-gray-400 mb-1">{t('departure_details')}</div>
                                   <div className="text-white text-sm">
                                     {bus.departure.time}<br />
-                                    <span className="text-gray-400">{bus.departure.date}<br />{bus.route.from}</span>
+                                    <span className="text-gray-400">{bus.departure.date}<br />{t(bus.route.from.toLowerCase().replace(/ /g, '_'))}</span>
                                   </div>
                                 </div>
                                 <div>
-                                  <div className="text-xs text-gray-400 mb-1">Arrival Details</div>
+                                  <div className="text-xs text-gray-400 mb-1">{t('arrival_details')}</div>
                                   <div className="text-white text-sm">
                                     {bus.arrival.time}<br />
-                                    <span className="text-gray-400">{bus.arrival.date}<br />{bus.route.to}</span>
+                                    <span className="text-gray-400">{bus.arrival.date}<br />{t(bus.route.to.toLowerCase().replace(/ /g, '_'))}</span>
                                   </div>
                                 </div>
                                 <div>
-                                  <div className="text-xs text-gray-400 mb-1">Bus Information</div>
+                                  <div className="text-xs text-gray-400 mb-1">{t('bus_information')}</div>
                                   <div className="text-white text-sm">
                                     {bus.busNumber}<br />
-                                    <span className="text-gray-400">{bus.busName}<br />{bus.totalSeats} total seats</span>
+                                    <span className="text-gray-400">{bus.busName}<br />{bus.totalSeats} {t('total_seats')}</span>
                                   </div>
                                 </div>
                                 <div>
-                                  <div className="text-xs text-gray-400 mb-1">Journey Information</div>
+                                  <div className="text-xs text-gray-400 mb-1">{t('journey_information')}</div>
                                   <div className="text-white text-sm">
                                     {bus.duration}<br />
-                                    <span className="text-gray-400">{bus.route.distance} km<br />Direct route</span>
+                                    <span className="text-gray-400">{bus.route.distance} km<br />{t('direct_route')}</span>
                                   </div>
                                 </div>
                               </div>
@@ -971,47 +877,37 @@ const Search = ({ openLoginModal }) => {
                           <div className="text-3xl font-bold text-golden-500 mb-1">
                             ETB {bus.price}
                           </div>
-                          <div className="text-sm text-gray-400">per passenger</div>
+                          <div className="text-sm text-gray-400">{t('per_passenger')}</div>
                           <div className="text-xs text-green-400 mt-1">
-                            Total for {passengers}: ETB {bus.price * parseInt(passengers)}
+                            {t('total_for')} {passengers}: ETB {bus.price * parseInt(passengers)}
                           </div>
                         </div>
 
                         <button
                           onClick={(e) => {
-
                             e.preventDefault();
-                            console.log("🔍 BOOK BUTTON CLICKED - Details:");
-                            console.log("🔍 Bus scheduleId:", bus.scheduleId);
-
-                            console.log("🔍 isAuthenticated:", isAuthenticated);
-                            console.log("🔍 openLoginModal function available:", typeof openLoginModal);
-                            // Pass passengers parameter to booking page
                             const bookingUrl = `/booking/${bus.scheduleId}?from=${encodeURIComponent(bus.route.from)}&to=${encodeURIComponent(bus.route.to)}&date=${date}&passengers=${passengers}&price=${bus.price}`;
-                            console.log("🔍 Constructed bookingUrl:", bookingUrl);
                             if (!isAuthenticated) {
-                              console.log("🔍 Calling openLoginModal with URL:", bookingUrl);
                               openLoginModal(bookingUrl);
                             } else {
-                              console.log("🔍 Already authenticated, navigating to:", bookingUrl);
                               navigate(bookingUrl);
                             }
                           }}
                           disabled={bus.availableSeats <= 0}
                           className={`${bus.availableSeats <= 0 ? 'bg-gray-700 cursor-not-allowed' : 'bg-golden-600 hover:bg-golden-700'} text-black font-semibold py-3 px-6 rounded-lg transition-colors text-center mt-4`}
                         >
-                          {bus.availableSeats <= 0 ? 'Sold Out' : `Book ${passengers} Seat${parseInt(passengers) > 1 ? 's' : ''}`}
+                          {bus.availableSeats <= 0 ? t('sold_out') : `${t('book')} ${passengers} ${t('seat')}${parseInt(passengers) > 1 ? 's' : ''}`}
                         </button>
 
                         {/* Show seat availability */}
                         {bus.availableSeats > 0 && bus.availableSeats < parseInt(passengers) && (
                           <div className="mt-2 text-xs text-yellow-400 text-center">
-                            Only {bus.availableSeats} seat{bus.availableSeats !== 1 ? 's' : ''} left
+                            {t('only_seats_left', { count: bus.availableSeats })}
                           </div>
                         )}
                         {bus.availableSeats > 0 && bus.availableSeats >= parseInt(passengers) && (
                           <div className="mt-2 text-xs text-green-400 text-center">
-                            {bus.availableSeats - parseInt(passengers)} seat{bus.availableSeats - parseInt(passengers) !== 1 ? 's' : ''} will remain
+                            {t('seats_will_remain', { count: bus.availableSeats - parseInt(passengers) })}
                           </div>
                         )}
                       </div>
@@ -1023,31 +919,28 @@ const Search = ({ openLoginModal }) => {
               {filteredBuses.length === 0 && (
                 <div className="text-center py-12">
                   <div className="text-gray-400 text-lg mb-4">
-                    No available buses found
+                    {t('no_buses_found')}
                   </div>
                   <p className="text-gray-500 mb-6">
-                    No published bus schedules found for this route on the selected date.
+                    {t('no_published_bus_schedules_found')}
                   </p>
                   <div className="space-x-4">
                     <button
                       onClick={() => {
-                        // Show tomorrow's date
                         const tomorrow = new Date();
                         tomorrow.setDate(tomorrow.getDate() + 1);
                         const tomorrowStr = tomorrow.toISOString().split('T')[0];
-
                         setFormData(prev => ({
                           ...prev,
                           date: tomorrowStr
                         }));
-
                         const newSearchParams = new URLSearchParams(searchParams);
                         newSearchParams.set('date', tomorrowStr);
                         setSearchParams(newSearchParams);
                       }}
                       className="text-golden-500 hover:text-golden-400 underline"
                     >
-                      Try Tomorrow ({new Date(new Date().setDate(new Date().getDate() + 1)).toLocaleDateString('en-US', {
+                      {t('try_tomorrow')} ({new Date(new Date().setDate(new Date().getDate() + 1)).toLocaleDateString('en-US', {
                         weekday: 'short',
                         month: 'short',
                         day: 'numeric'
@@ -1057,7 +950,7 @@ const Search = ({ openLoginModal }) => {
                       onClick={clearSearch}
                       className="text-gray-400 hover:text-white underline"
                     >
-                      Clear Search
+                      {t('clear_search')}
                     </button>
                   </div>
                 </div>
@@ -1070,17 +963,17 @@ const Search = ({ openLoginModal }) => {
         {!hasSearched && (
           <div className="text-center py-12">
             <div className="text-gray-400 text-lg mb-4">
-              Search for Bus Schedules
+              {t('search_for_schedules')}
             </div>
             <p className="text-gray-500 mb-6">
-              Select departure and arrival locations to search for available Golden Bus schedules
+              {t('select_departure_arrival_locations')}
             </p>
             <div className="flex justify-center space-x-4">
               <a
                 href="/"
                 className="text-golden-500 hover:text-golden-400 underline"
               >
-                ← Return to Home
+                ← {t('return_to_home')}
               </a>
             </div>
           </div>

@@ -45,14 +45,64 @@ def customer_register(request):
         data = json.loads(request.body)
         email = data.get('email')
         password = data.get('password')
-        first_name = data.get('first_name', '')
-        last_name = data.get('last_name', '')
+        full_name = data.get('fullName', '')  # Changed from first_name/last_name
         phone = data.get('phone', '')
         
+        # Validation 1: Required fields
         if not email or not password:
             return JsonResponse({
                 'success': False,
                 'message': 'Email and password are required'
+            }, status=400)
+        
+        # Validation 2: Email format
+        import re
+        email_regex = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+        if not re.match(email_regex, email):
+            return JsonResponse({
+                'success': False,
+                'message': 'Invalid email format'
+            }, status=400)
+        
+        # Validation 3: Full name (letters only, max 12 characters)
+        if full_name:
+            # Check if contains only letters and spaces
+            if not re.match(r'^[A-Za-z\s]+$', full_name):
+                return JsonResponse({
+                    'success': False,
+                    'message': 'Full name can only contain letters and spaces'
+                }, status=400)
+            
+            # Check length (max 12 characters)
+            if len(full_name) > 12:
+                return JsonResponse({
+                    'success': False,
+                    'message': 'Full name cannot exceed 12 characters'
+                }, status=400)
+        
+        # Validation 4: Strong password (at least 8 chars, mixed case, numbers)
+        if len(password) < 8:
+            return JsonResponse({
+                'success': False,
+                'message': 'Password must be at least 8 characters long'
+            }, status=400)
+        
+        if not re.search(r'[A-Z]', password):  # At least one uppercase
+            return JsonResponse({
+                'success': False,
+                'message': 'Password must contain at least one uppercase letter'
+            }, status=400)
+        
+        if not re.search(r'[a-z]', password):  # At least one lowercase
+            return JsonResponse({
+                'success': False,
+                'message': 'Password must contain at least one lowercase letter'
+            }, status=400)
+        
+        if not re.search(r'\d', password):  # At least one number
+            return JsonResponse({
+                'success': False,
+                'message': 'Password must contain at least one number'
             }, status=400)
         
         # Check if user exists
@@ -62,14 +112,28 @@ def customer_register(request):
                 'message': 'Email already registered'
             }, status=400)
         
+        # Create username from email (take part before @)
+        username = email.split('@')[0]
+        
+        # If username already exists, add random numbers
+        if User.objects.filter(username=username).exists():
+            import random
+            username = f"{username}{random.randint(100, 999)}"
+        
+        # Split full_name into first and last names
+        name_parts = full_name.split(' ', 1)
+        first_name = name_parts[0] if len(name_parts) > 0 else ''
+        last_name = name_parts[1] if len(name_parts) > 1 else ''
+        
         # Create user
         user = User.objects.create_user(
+            username=username,  # Now this variable is defined
             email=email,
             password=password,
             first_name=first_name,
             last_name=last_name,
             phone=phone,
-            is_customer=True
+            user_type='customer'  # Changed from is_customer=True
         )
         
         # Generate OTP
@@ -94,7 +158,8 @@ def customer_register(request):
             'success': True,
             'message': 'Registration successful. Please verify your email.',
             'user_id': user.id,
-            'email': user.email
+            'email': user.email,
+            'username': username
         })
         
     except Exception as e:
@@ -2012,3 +2077,74 @@ def test_api(request):
             'path': request.path
         }
     })
+# ==================== SET LANGUAGE API ====================
+@csrf_exempt
+@require_http_methods(["POST", "OPTIONS"])
+def set_language_api(request):
+    """API endpoint for React to set language"""
+    # Handle CORS preflight requests
+    if request.method == "OPTIONS":
+        response = HttpResponse()
+        response['Access-Control-Allow-Origin'] = 'http://localhost:5173'
+        response['Access-Control-Allow-Methods'] = 'POST, OPTIONS'
+        response['Access-Control-Allow-Headers'] = 'Content-Type, X-CSRFToken'
+        response['Access-Control-Allow-Credentials'] = 'true'
+        return response
+    
+    try:
+        print(f"🔤 LANGUAGE CHANGE REQUEST: Headers={dict(request.headers)}")
+        print(f"🔤 LANGUAGE CHANGE REQUEST: Session key={request.session.session_key}")
+        print(f"🔤 LANGUAGE CHANGE REQUEST: Current language before={request.LANGUAGE_CODE}")
+        
+        # Ensure session exists
+        if not request.session.session_key:
+            request.session.create()
+            print(f"🔤 LANGUAGE CHANGE: Created new session: {request.session.session_key}")
+        
+        data = json.loads(request.body)
+        language_code = data.get('language', 'en')
+        
+        print(f"🔤 LANGUAGE CHANGE: Requested language={language_code}")
+        
+        # Validate language code
+        valid_codes = ['en', 'am']
+        if language_code not in valid_codes:
+            return JsonResponse({'success': False, 'error': 'Invalid language code'})
+        
+        # Activate the language for this session
+        from django.utils.translation import activate, get_language
+        activate(language_code)
+        request.session['django_language'] = language_code
+        
+        # Force session save
+        request.session.modified = True
+        request.session.save()
+        
+        print(f"🔤 LANGUAGE CHANGE: Session language set to={request.session.get('django_language')}")
+        print(f"🔤 LANGUAGE CHANGE: Current language after={get_language()}")
+        
+        response = JsonResponse({
+            'success': True,
+            'message': f'Language changed to {language_code}',
+            'current_language': get_language(),
+            'session_language': request.session.get('django_language'),
+            'session_key': request.session.session_key
+        })
+        
+        # Set CORS headers
+        response['Access-Control-Allow-Origin'] = 'http://localhost:5173'
+        response['Access-Control-Allow-Credentials'] = 'true'
+        
+        # Set cookie for 1 year
+        response.set_cookie('django_language', language_code, max_age=31536000)
+        response.set_cookie('sessionid', request.session.session_key, max_age=1209600, httponly=True)
+        
+        print(f"🔤 LANGUAGE CHANGE: Response sent with session cookie")
+        return response
+        
+    except json.JSONDecodeError as e:
+        print(f"🔤 LANGUAGE CHANGE ERROR: Invalid JSON - {e}")
+        return JsonResponse({'success': False, 'error': 'Invalid JSON'})
+    except Exception as e:
+        print(f"🔤 LANGUAGE CHANGE ERROR: {e}")
+        return JsonResponse({'success': False, 'error': str(e)})
