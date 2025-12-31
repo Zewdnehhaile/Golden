@@ -1,51 +1,221 @@
 <!DOCTYPE html>
 <html>
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <style>
-        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .header { background: #f8f9fa; padding: 20px; text-align: center; border-radius: 5px; }
-        .logo { font-size: 24px; font-weight: bold; color: #FFD700; text-shadow: 2px 2px 4px rgba(0,0,0,0.3); }
-        .content { padding: 20px; background: white; border: 1px solid #ddd; border-radius: 5px; margin-top: 20px; }
-        .booking-info { background: #f8f9fa; padding: 15px; border-radius: 5px; margin: 15px 0; }
-        .footer { text-align: center; margin-top: 30px; color: #666; font-size: 12px; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            margin: 0;
+            padding: 0;
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+        }
+        .container {
+            max-width: 650px;
+            margin: 30px auto;
+            background: white;
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+        }
+        .header {
+            background: linear-gradient(to right, #D4AF37, #FFD700);
+            padding: 40px 20px;
+            text-align: center;
+            color: white;
+            position: relative;
+        }
+        .golden-logo {
+            font-size: 36px;
+            font-weight: bold;
+            margin: 0;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.2);
+            letter-spacing: 2px;
+        }
+        .tagline {
+            font-size: 16px;
+            opacity: 0.9;
+            margin-top: 10px;
+        }
+        .content {
+            padding: 40px;
+        }
+        .booking-card {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 25px;
+            margin: 25px 0;
+            border-left: 5px solid #D4AF37;
+        }
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+            margin-top: 20px;
+        }
+        .info-item {
+            background: white;
+            padding: 12px;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+        }
+        .info-label {
+            font-weight: 600;
+            color: #D4AF37;
+            font-size: 14px;
+            display: block;
+        }
+        .info-value {
+            font-weight: bold;
+            color: #333;
+            margin-top: 5px;
+        }
+        .seats-section {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+            border: 2px solid #FFD700;
+        }
+        .seat-badge {
+            display: inline-block;
+            background: #D4AF37;
+            color: white;
+            padding: 8px 15px;
+            border-radius: 20px;
+            margin: 5px;
+            font-weight: bold;
+        }
+        .instructions {
+            background: #e8f4fd;
+            padding: 20px;
+            border-radius: 10px;
+            margin: 25px 0;
+            border-left: 5px solid #4A90E2;
+        }
+        .footer {
+            text-align: center;
+            padding: 30px;
+            background: #2c3e50;
+            color: white;
+            margin-top: 30px;
+        }
+        .social-icons {
+            margin: 20px 0;
+        }
+        .social-icons a {
+            color: #FFD700;
+            margin: 0 10px;
+            text-decoration: none;
+            font-size: 18px;
+        }
+        @media (max-width: 600px) {
+            .info-grid { grid-template-columns: 1fr; }
+            .content { padding: 20px; }
+        }
     </style>
 </head>
 <body>
     <div class="container">
+        <!-- Header with Golden Design -->
         <div class="header">
-            <div class="logo">Golden Bus</div>
-            <h2>Booking Confirmation</h2>
+            <h1 class="golden-logo">GOLDEN BUS</h1>
+            <p class="tagline">Luxury Travel & Premium Experience</p>
         </div>
         
+        <!-- Main Content -->
         <div class="content">
-            <p>Hello {{ user_name }},</p>
-            <p>Your booking has been confirmed! Here are your booking details:</p>
+            <h2 style="color: #D4AF37; margin-top: 0;">🎫 Booking Confirmed!</h2>
+            <p>Dear <strong>{{ user_name }}</strong>,</p>
+            <p>Your bus ticket has been successfully booked! Here are your travel details:</p>
             
-            <div class="booking-info">
-                <h3>Booking Details</h3>
-                <p><strong>Booking ID:</strong> {{ booking_id }}</p>
-                <p><strong>Route:</strong> {{ route }}</p>
-                <p><strong>Travel Date:</strong> {{ travel_date }}</p>
-                <p><strong>Departure Time:</strong> {{ departure_time }}</p>
-                <p><strong>Bus:</strong> {{ bus_number }} ({{ bus_type }})</p>
-                <p><strong>Seats:</strong> {{ seats }}</p>
-                <p><strong>Total Amount:</strong> {{ total_amount_etb }} ETB</p>
+            <!-- Booking Card -->
+            <div class="booking-card">
+                <h3 style="color: #2c3e50; margin-top: 0; border-bottom: 2px solid #D4AF37; padding-bottom: 10px;">
+                    📋 Booking Summary
+                </h3>
+                
+                <div class="info-grid">
+                    <div class="info-item">
+                        <span class="info-label">Booking ID</span>
+                        <span class="info-value">{{ booking_id }}</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Route</span>
+                        <span class="info-value">{{ route }}</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Travel Date</span>
+                        <span class="info-value">{{ travel_date }}</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Departure Time</span>
+                        <span class="info-value">{{ departure_time }}</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Bus Type</span>
+                        <span class="info-value">{{ bus_type }}</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Bus Number</span>
+                        <span class="info-value">{{ bus_number }}</span>
+                    </div>
+                </div>
+                
+                <!-- Seats Section -->
+                <div style="margin-top: 25px;">
+                    <span class="info-label">Your Seats</span>
+                    <div class="seats-section">
+                        {% for seat in seats_list %}
+                        <span class="seat-badge">{{ seat }}</span>
+                        {% endfor %}
+                    </div>
+                </div>
+                
+                <!-- Total Amount -->
+                <div style="background: #D4AF37; color: white; padding: 15px; border-radius: 8px; margin-top: 20px; text-align: center;">
+                    <span style="font-size: 14px;">Total Amount Paid</span>
+                    <div style="font-size: 28px; font-weight: bold; margin-top: 5px;">
+                        {{ total_amount_etb }} ETB
+                    </div>
+                </div>
             </div>
             
-            <p><strong>Important Information:</strong></p>
-            <ul>
-                <li>Please arrive at the bus station 30 minutes before departure</li>
-                <li>Bring a valid ID and this confirmation email</li>
-                <li>Seats are allocated as per your booking</li>
-            </ul>
+            <!-- Important Instructions -->
+            <div class="instructions">
+                <h4 style="color: #2c3e50; margin-top: 0;">📌 Important Instructions:</h4>
+                <ul style="margin-bottom: 0;">
+                    <li>Arrive at the bus station <strong>45 minutes before departure</strong></li>
+                    <li>Bring a <strong>valid ID card</strong> and this confirmation</li>
+                    <li>Check-in counter opens 1 hour before departure</li>
+                    <li>Luggage limit: 20kg per passenger</li>
+                    <li>No smoking or alcohol allowed on board</li>
+                </ul>
+            </div>
             
-            <p>Thank you for choosing Golden Bus!</p>
+            <p>Thank you for choosing <strong>Golden Bus</strong> for your journey!</p>
+            <p>Safe travels,<br>The Golden Bus Team</p>
+            
+            <p style="font-size: 14px; color: #666; margin-top: 20px;">
+                <strong>Note:</strong> Your e-ticket PDF is attached to this email. Please bring it with you.
+            </p>
         </div>
         
+        <!-- Footer -->
         <div class="footer">
+            <div class="social-icons">
+                <a href="#">📱</a>
+                <a href="#">📧</a>
+                <a href="#">📞</a>
+                <a href="#">📍</a>
+            </div>
             <p>© 2025 Golden Bus. All rights reserved.</p>
             <p>For support: {{ support_email }}</p>
+            <p style="font-size: 12px; opacity: 0.8; margin-top: 15px;">
+                This is an automated email. Please do not reply.
+            </p>
         </div>
     </div>
 </body>

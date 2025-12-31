@@ -2,23 +2,23 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Mail, Lock, Bus, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useTranslation } from '../utils/TranslationContext';
 
 const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
+  const [emailError, setEmailError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const { t } = useTranslation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showSuccessMessage, setShowSuccessMessage] = useState(false);
-  const { user, login, isAuthenticated, isLoading } = useAuth(); // Add isAuthenticated here
+  const { user, login, isAuthenticated, isLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
-  console.log("Login component - redirectTo:", redirectTo);
-  console.log("Login component - location.state:", location.state);
-
   const from = location.state?.from?.pathname + location.state?.from?.search || redirectTo;
-  console.log("Login component from:", from);
 
   const [showForgot, setShowForgot] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
@@ -27,61 +27,81 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
   const [forgotStep, setForgotStep] = useState(1);
   const [forgotMessage, setForgotMessage] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
+  const validateEmail = (email) => {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!email) return t('email_required');
+    if (!emailRegex.test(email)) return t('valid_email_required');
+    return '';
+  };
 
-  // In Login.jsx, update the handleSubmit function:
+  const validatePassword = (password) => {
+    if (!password) return t('password_required');
+    return '';
+  };
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    // Clear previous errors
+    setEmailError('');
+    setPasswordError('');
     setError('');
+
+    // Validate fields separately
+    const emailValidation = validateEmail(email);
+    const passwordValidation = validatePassword(password);
+
+    if (emailValidation || passwordValidation) {
+      // Set specific errors
+      if (emailValidation) setEmailError(emailValidation);
+      if (passwordValidation) setPasswordError(passwordValidation);
+      return;
+    }
+
     setLoading(true);
 
-    console.log("🔑 LOGIN: Attempting login with:", { email });
-    console.log("🔑 LOGIN: redirectTo prop:", redirectTo);
-
     try {
-      // Use the redirectTo prop directly - don't check other sources
       let redirectPath = redirectTo || '/';
 
-      console.log("🔑 LOGIN: Using redirectPath:", redirectPath);
-
-      // Call login with redirect path
       const result = await login(email, password, redirectPath);
-      console.log("🔑 LOGIN: Login result:", result);
 
       if (result?.error) {
-        setError(`Login failed: ${result.error}`);
+        // Check for specific backend error messages
+        const errorMsg = result.error.toLowerCase();
+
+        if (errorMsg.includes('email not found')) {
+          setEmailError(t('email_not_found'));
+        } else if (errorMsg.includes('invalid password') || errorMsg.includes('incorrect password')) {
+          setPasswordError(t('invalid_password'));
+        } else if (errorMsg.includes('invalid credentials')) {
+          setError(t('invalid_credentials'));
+        } else {
+          setError(`${t('login_failed')}: ${result.error}`);
+        }
         setLoading(false);
         return;
       }
 
-      // ✅ Show success message
       console.log("🔑 LOGIN: Login successful!");
       setShowSuccessMessage(true);
 
-      // ✅ Wait 1.5 seconds then redirect
       setTimeout(() => {
         onClose();
-
-        // Navigate to the redirect path
         if (redirectPath && redirectPath !== '/') {
-          console.log("🔑 LOGIN: Navigating to:", redirectPath);
           navigate(redirectPath, { replace: true });
-
-          // Clear stored redirect from AuthContext (if any)
           localStorage.removeItem('loginRedirect');
           sessionStorage.removeItem('loginRedirect');
         } else {
-          // Default to home
-          console.log("🔑 LOGIN: No redirect path, going to home");
           navigate('/', { replace: true });
         }
-      }, 1500);
+      }, 3000);
 
     } catch (error) {
       console.error("🔑 LOGIN: Unexpected login error:", error);
-      setError(`Unexpected error: ${error.message}`);
+      setError(`${t('unexpected_error')}: ${error.message}`);
       setLoading(false);
     }
   };
+
   useEffect(() => {
     console.log("Auth state - isAuthenticated:", isAuthenticated);
     console.log("Auth state - user:", user);
@@ -96,7 +116,7 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: forgotEmail }),
-        credentials: 'include',  // ADD THIS LINE
+        credentials: 'include',
       });
 
       console.log("🔧 OTP Response status:", res.status);
@@ -105,14 +125,14 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
       console.log("🔧 OTP Response data:", data);
 
       if (res.ok) {
-        setForgotMessage('OTP sent to your email!');
+        setForgotMessage(t('otp_sent'));
         setForgotStep(2);
       } else {
-        setForgotMessage(data.message || data.error || 'Something went wrong.');
+        setForgotMessage(data.message || data.error || t('something_went_wrong'));
       }
     } catch (error) {
       console.error("🔧 OTP Send error:", error);
-      setForgotMessage(`Error: ${error.message}. Check if backend is running.`);
+      setForgotMessage(`${t('error')}: ${error.message}. ${t('check_backend')}`);
     }
   };
 
@@ -121,7 +141,7 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
       console.log("🔧 Resetting password with:", {
         email: forgotEmail,
         otp: otp,
-        newPassword: '***' // Don't log actual password
+        newPassword: '***'
       });
 
       const res = await fetch('http://localhost:8000/api/reset_password/', {
@@ -146,12 +166,12 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
         console.log("🔧 Reset response data:", data);
       } catch (parseError) {
         console.error("🔧 Failed to parse JSON:", parseError);
-        setForgotMessage('Server returned invalid response');
+        setForgotMessage(t('invalid_server_response'));
         return;
       }
 
       if (res.ok && data.success) {
-        setForgotMessage('Password reset successfully!');
+        setForgotMessage(t('password_reset_success'));
         setTimeout(() => {
           setShowForgot(false);
           setForgotStep(1);
@@ -160,17 +180,15 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
           setNewPassword('');
         }, 2500);
       } else {
-        setForgotMessage(data.message || data.error || 'Something went wrong.');
+        setForgotMessage(data.message || data.error || t('something_went_wrong'));
 
-        // ADDED: Show resend button for specific error
         if (data.message && data.message.includes('No OTP requested or OTP expired')) {
-          // Keep email filled but clear OTP
           setOtp('');
         }
       }
     } catch {
       console.error("🔧 Network error in reset password");
-      setForgotMessage('Network error. Check if server is running.');
+      setForgotMessage(t('network_error_check_server'));
     }
   };
 
@@ -178,20 +196,20 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
     <div className="min-h-screen bg-black flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full space-y-8">
         <div className="text-center mb-10">
-  <div className="flex justify-center items-center space-x-3 mb-4">
-    <div className="p-3 bg-gradient-to-br from-golden-300 to-yellow-200 rounded-full shadow-sm">
-      <Bus className="h-10 w-10 text-golden-700" />
-    </div>
-    <h1 className="text-3xl font-bold">
-      <span className="text-golden-600">Login</span> 
-      <span className="text-golden-500"> • GoldenBus</span>
-    </h1>
-  </div>
-  <div className="h-px w-32 bg-gradient-to-r from-transparent via-golden-300 to-transparent mx-auto mb-3"></div>
-  <p className="text-gray-700 font-medium text-base">
-    Enter your email and password to continue
-  </p>
-</div>
+          <div className="flex justify-center items-center space-x-3 mb-4">
+            <div className="p-3 bg-gradient-to-br from-golden-300 to-yellow-200 rounded-full shadow-sm">
+              <Bus className="h-10 w-10 text-golden-700" />
+            </div>
+            <h1 className="text-3xl font-bold">
+              <span className="text-golden-600">{t('login')}</span>
+              <span className="text-golden-500"> • {t('golden_bus')}</span>
+            </h1>
+          </div>
+          <div className="h-px w-32 bg-gradient-to-r from-transparent via-golden-300 to-transparent mx-auto mb-3"></div>
+          <p className="text-gray-700 font-medium text-base">
+            {t('enter_email_password')}
+          </p>
+        </div>
 
         {showSuccessMessage && (
           <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50">
@@ -202,12 +220,12 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
                     <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
                   </svg>
                 </div>
-                <h3 className="text-2xl font-bold text-white mb-2">Welcome!</h3>
+                <h3 className="text-2xl font-bold text-white mb-2">{t('welcome')}!</h3>
                 <p className="text-golden-400 text-lg mb-4">
-                  Hello, {user?.first_name || user?.username || 'User'}!
+                  {t('hello')}, {user?.first_name || user?.username || t('user')}!
                 </p>
                 <p className="text-gray-300 mb-6">
-                  You have successfully logged in. Redirecting to home page...
+                  {t('login_success_redirecting')}
                 </p>
                 <div className="w-full bg-gray-700 rounded-full h-2">
                   <div className="bg-golden-500 h-2 rounded-full animate-pulse"></div>
@@ -229,24 +247,42 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
               <Mail className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
               <input
                 type="email"
-                placeholder="Email"
+                placeholder={t('email')}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setEmailError(''); // Clear email error when user types
+                }}
+                onBlur={() => {
+                  if (email) setEmailError(validateEmail(email));
+                }}
                 required
                 className="w-full pl-10 py-3 rounded-lg bg-gray-900 text-white border border-gray-700"
               />
+              {emailError && (
+                <p className="text-red-400 text-sm mt-1">{emailError}</p>
+              )}
             </div>
 
             <div className="relative">
               <Lock className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
               <input
                 type={showPassword ? 'text' : 'password'}
-                placeholder="Password"
+                placeholder={t('password')}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  setPasswordError(''); // Clear password error when user types
+                }}
+                onBlur={() => {
+                  if (password) setPasswordError(validatePassword(password));
+                }}
                 required
                 className="w-full pl-10 pr-10 py-3 rounded-lg bg-gray-900 text-white border border-gray-700"
               />
+              {passwordError && (
+                <p className="text-red-400 text-sm mt-1">{passwordError}</p>
+              )}
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
@@ -261,7 +297,7 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
                   onClick={() => setShowForgot(true)}
                   className="text-golden-500 hover:underline"
                 >
-                  Forgot Password?
+                  {t('forgot_password')}?
                 </button>
               </p>
             </div>
@@ -272,17 +308,17 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
             disabled={loading}
             className="w-full py-3 bg-golden-600 rounded-lg text-black"
           >
-            {loading ? 'Loading...' : 'Sign In'}
+            {loading ? t('loading') + '...' : t('sign_in')}
           </button>
 
           <p className="text-center text-gray-400">
-            Don't have an account?{' '}
+            {t('dont_have_account')}{' '}
             <button
               type="button"
-              onClick={openRegister} // ✅ opens Register modal
+              onClick={openRegister}
               className="text-golden-500 underline ml-1"
             >
-              Register
+              {t('register')}
             </button>
           </p>
         </form>
@@ -304,10 +340,10 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
 
             {forgotStep === 1 && (
               <div className="space-y-4">
-                <h2 className="text-xl font-bold text-white">Forgot Password</h2>
+                <h2 className="text-xl font-bold text-white">{t('forgot_password')}</h2>
                 <input
                   type="email"
-                  placeholder="Enter your email"
+                  placeholder={t('enter_your_email')}
                   value={forgotEmail}
                   onChange={(e) => setForgotEmail(e.target.value)}
                   className="w-full pl-3 py-2 rounded-lg bg-gray-800 text-white border border-gray-700"
@@ -316,11 +352,11 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
                   onClick={handleSendOtp}
                   className="w-full py-2 bg-golden-600 text-black rounded-lg"
                 >
-                  Send OTP
+                  {t('send_otp')}
                 </button>
                 {forgotMessage && (
                   <div className="mt-2">
-                    <p className={`${forgotMessage.includes('OTP sent') ? 'text-green-500' : 'text-red-500'}`}>
+                    <p className={`${forgotMessage.includes(t('otp_sent')) ? 'text-green-500' : 'text-red-500'}`}>
                       {forgotMessage}
                     </p>
                   </div>
@@ -330,11 +366,11 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
 
             {forgotStep === 2 && (
               <div className="space-y-4">
-                <h2 className="text-xl font-bold text-white">Reset Password</h2>
-                <p className="text-gray-400 text-sm">OTP sent to: {forgotEmail}</p>
+                <h2 className="text-xl font-bold text-white">{t('reset_password')}</h2>
+                <p className="text-gray-400 text-sm">{t('otp_sent_to')}: {forgotEmail}</p>
                 <input
                   type="text"
-                  placeholder="Enter OTP"
+                  placeholder={t('enter_otp')}
                   value={otp}
                   onChange={(e) => setOtp(e.target.value)}
                   className="w-full pl-3 py-2 rounded-lg bg-gray-800 text-white border border-gray-700"
@@ -342,7 +378,7 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
                 <div className="relative">
                   <input
                     type={showNewPassword ? 'text' : 'password'}
-                    placeholder="New Password"
+                    placeholder={t('new_password')}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="w-full pl-3 pr-10 py-2 rounded-lg bg-gray-800 text-white border border-gray-700"
@@ -359,35 +395,31 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
                   onClick={handleResetPassword}
                   className="w-full py-2 bg-golden-600 text-black rounded-lg font-medium"
                 >
-                  Reset Password
+                  {t('reset_password')}
                 </button>
 
                 {forgotMessage && (
-                  <div className={`p-3 rounded-lg ${forgotMessage.includes('successfully') ? 'bg-green-900/30 text-green-400' : 'bg-red-900/30 text-red-400'}`}>
+                  <div className={`p-3 rounded-lg ${forgotMessage.includes(t('password_reset_success')) ? 'bg-green-900/30 text-green-400' : 'bg-red-900/30 text-red-400'}`}>
                     <p className="text-center">{forgotMessage}</p>
 
-                    {/* Show resend button ONLY for the specific error */}
                     {forgotMessage.includes('No OTP requested or OTP expired') && (
                       <div className="flex justify-center mt-3">
                         <button
                           type="button"
                           onClick={() => {
-                            // Go back to step 1 and resend
                             setForgotStep(1);
-                            // Clear OTP but keep email
                             setOtp('');
                             setForgotMessage('');
                           }}
                           className="px-4 py-2 bg-golden-700 hover:bg-golden-600 text-white rounded-lg font-medium transition-colors"
                         >
-                          Request New OTP
+                          {t('request_new_otp')}
                         </button>
                       </div>
                     )}
                   </div>
                 )}
 
-                {/* Only show this resend link if there's NO error message */}
                 {!forgotMessage && (
                   <div className="text-center pt-2">
                     <button
@@ -398,7 +430,7 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
                       }}
                       className="text-golden-500 hover:text-golden-400 hover:underline text-sm"
                     >
-                      Didn't receive OTP? Resend
+                      {t('didnt_receive_otp_resend')}
                     </button>
                   </div>
                 )}

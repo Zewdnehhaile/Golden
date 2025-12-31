@@ -1,0 +1,14 @@
+{% extends "admin/change_list.html" %}
+{% load i18n admin_urls %}
+
+{% block object-tools-items %}
+  {{ block.super }}
+  
+  {% if show_appeals_button %}
+    <li>
+      <a href="pending-appeals/" class="button" style="background: #dc3545; color: white;">
+        🛡️ View Appeals ({{ pending_appeals_count }})
+      </a>
+    </li>
+  {% endif %}
+{% endblock %}

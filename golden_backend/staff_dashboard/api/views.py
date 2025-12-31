@@ -108,20 +108,356 @@ def staff_home(request):
 def schedule_list(request):
     schedules = Schedule.objects.all().select_related('bus', 'route').order_by('-departure_time')
     return render(request, 'staff_dashboard/schedules/list.html', {'schedules': schedules})
+# In staff_dashboard/api/views.py, replace the ethiopian_to_24h function with:
+def ethiopian_to_24h(hour, period):
+    """Convert Ethiopian 12-hour to 24-hour format - FIXED VERSION"""
+    hour = int(hour)
+    
+    if period == 'morning':
+        # ጠዋት: 12:00 ጥዋት - 5:59 ጥዋት = 06:00-11:59 international
+        if hour == 12:
+            return 6  # 12 ጥዋት = 06:00
+        else:
+            return hour + 6  # 1 ጥዋት = 07:00, 2 ጥዋት = 08:00, etc.
+    
+    elif period == 'afternoon':
+        # ቀን: 6:00 ቀትር - 11:59 ቀትር = 12:00-17:59 international
+        if hour == 12:
+            return 12  # 12 ቀትር = 12:00 (noon)
+        elif hour < 6:
+            # Hours 1-5 in afternoon don't exist in Ethiopian time
+            # If somehow selected, treat as morning+12
+            return hour + 12
+        else:
+            # 6 ቀትር = 12:00, 7 ቀትር = 13:00, etc.
+            return hour + 6
+    
+    elif period == 'evening':
+        # ምሽት: 12:00 ምሽት - 11:59 ምሽት = 18:00-05:59 international
+        if hour == 12:
+            return 18  # 12 ምሽት = 18:00 (6:00 PM)
+        elif hour <= 5:
+            # 1 ምሽት = 19:00, 2 ምሽት = 20:00, 3 ምሽት = 21:00, etc.
+            return hour + 18
+        else:
+            # 6 ምሽት = 00:00, 7 ምሽት = 01:00, etc.
+            return hour - 6
+    
+    # Default fallback
+    return 12
 
+def adjust_24h_for_period(hour, period):
+    """Ensure hour is in correct range for Gregorian period"""
+    hour = int(hour)
+    
+    if period == 'morning':
+        # Morning: 6-11
+        if hour < 6 or hour > 11:
+            return 6  # Default to 6 AM
+    elif period == 'afternoon':
+        # Afternoon: 12-17
+        if hour < 12 or hour > 17:
+            return 14  # Default to 2 PM
+    elif period == 'evening':
+        # Evening: 18-23
+        if hour < 18:
+            return 20  # Default to 8 PM
+    
+    return hour
+# --- Main View Function ---
+## Schedule Add View
 @staff_required
 def schedule_add(request):
+    print("DEBUG: schedule_add called")
+    print(f"DEBUG: Request method: {request.method}")
+    
     if request.method == 'POST':
+        print(f"DEBUG: POST data: {dict(request.POST)}")
         form = ScheduleForm(request.POST)
+        print(f"DEBUG: Form is valid? {form.is_valid()}")
+        print(f"DEBUG: Form errors: {form.errors}")
+        
         if form.is_valid():
-            schedule = form.save()
-            messages.success(request, f'Schedule #{schedule.id} created successfully!')
-            return redirect('schedule_list')
+            # Get calendar system from hidden input
+            calendar_system = request.POST.get('calendar_system', 'ethiopian')
+            print(f"DEBUG: Calendar system: {calendar_system}")
+            
+            # Variables to store date and time for duplicate checking
+            gregorian_date_obj = None
+            dep_datetime = None
+            arr_datetime = None
+            bus = None
+            route = None
+            
+            if calendar_system == 'ethiopian':
+                try:
+                    # Get Ethiopian date components
+                    eth_year_str = form.cleaned_data['ethiopian_year']  # "2017/2018"
+                    # Handle the split safely
+                    if '/' in str(eth_year_str):
+                        eth_year = int(eth_year_str.split('/')[0])  # Get first year "2017"
+                    else:
+                        eth_year = int(eth_year_str)
+
+                    eth_month = int(form.cleaned_data['ethiopian_month'])
+                    eth_day = int(form.cleaned_data['ethiopian_day'])
+                    
+                    print(f"DEBUG: Ethiopian date: Year={eth_year}, Month={eth_month}, Day={eth_day}")
+                    
+                    # Get Ethiopian time components for departure
+                    eth_dep_hour = int(request.POST.get('ethiopian_departure_hour', '12'))
+                    eth_dep_minute = int(request.POST.get('ethiopian_departure_minute', '0'))
+                    eth_dep_period = request.POST.get('ethiopian_departure_period', 'morning')
+                    
+                    # Get Ethiopian time components for arrival
+                    eth_arr_hour = int(request.POST.get('ethiopian_arrival_hour', '2'))
+                    eth_arr_minute = int(request.POST.get('ethiopian_arrival_minute', '0'))
+                    eth_arr_period = request.POST.get('ethiopian_arrival_period', 'afternoon')
+                    
+                    print(f"DEBUG: Departure - Hour={eth_dep_hour}, Minute={eth_dep_minute}, Period={eth_dep_period}")
+                    print(f"DEBUG: Arrival - Hour={eth_arr_hour}, Minute={eth_arr_minute}, Period={eth_arr_period}")
+                    
+                    # Convert Ethiopian times to 24-hour format using helper function
+                    dep_24h = ethiopian_to_24h(eth_dep_hour, eth_dep_period)
+                    arr_24h = ethiopian_to_24h(eth_arr_hour, eth_arr_period)
+                    
+                    print(f"DEBUG: Converted to 24h - Departure={dep_24h}, Arrival={arr_24h}")
+                    
+                    # Convert Ethiopian date to Gregorian date
+                    from staff_dashboard.utils.ethiopian_calendar import ethiopian_calendar
+                    gregorian_date_obj = ethiopian_calendar.ethiopian_to_gregorian(
+                        eth_year, eth_month, eth_day
+                    )
+                    
+                    print(f"DEBUG: Converted to Gregorian date: {gregorian_date_obj}")
+                    
+                    # Convert from Ethiopia time to UTC
+                    # Ethiopia is UTC+3, so subtract 3 hours for UTC
+                    dep_utc_hour = dep_24h - 3
+                    if dep_utc_hour < 0:
+                        dep_utc_hour += 24
+                        
+                    arr_utc_hour = arr_24h - 3  
+                    if arr_utc_hour < 0:
+                        arr_utc_hour += 24
+
+                    print(f"DEBUG: Ethiopia to UTC conversion - Departure: {dep_24h}→{dep_utc_hour}, Arrival: {arr_24h}→{arr_utc_hour}")
+
+                    # Create UTC datetimes
+                    dep_datetime = datetime(
+                        gregorian_date_obj.year,
+                        gregorian_date_obj.month,
+                        gregorian_date_obj.day,
+                        dep_utc_hour,
+                        eth_dep_minute
+                    )
+
+                    arr_datetime = datetime(
+                        gregorian_date_obj.year,
+                        gregorian_date_obj.month,
+                        gregorian_date_obj.day,
+                        arr_utc_hour,
+                        eth_arr_minute
+                    )
+                    
+                    print(f"DEBUG: Raw datetimes - Departure={dep_datetime}, Arrival={arr_datetime}")
+                    print(f"DEBUG: Departure time: {dep_datetime.time()}, Arrival time: {arr_datetime.time()}")
+                    
+                    # If arrival time is earlier than departure time, assume it's the next day
+                    if arr_datetime <= dep_datetime:
+                        print(f"DEBUG: Arrival before departure, adding 1 day")
+                        arr_datetime += timedelta(days=1)
+                    
+                    # Get bus and route for duplicate checking
+                    bus = form.cleaned_data['bus']
+                    route = form.cleaned_data['route']
+                    
+                    # Check for duplicate schedule
+                    existing_schedule = Schedule.objects.filter(
+                        bus=bus,
+                        route=route,
+                        departure_time__date=dep_datetime.date()
+                    ).first()
+                    
+                    if existing_schedule:
+                        print(f"DEBUG: Duplicate schedule found: ID {existing_schedule.id}")
+                        # Add error to form
+                        form.add_error(None, 
+                            f'A schedule already exists for this bus on {gregorian_date_obj.strftime("%B %d, %Y")}. '
+                            f'Existing schedule ID: {existing_schedule.id}')
+                        
+                        # Get all existing schedules for this bus on the same date for display
+                        existing_schedules = Schedule.objects.filter(
+                            bus=bus,
+                            route=route,
+                            departure_time__date=dep_datetime.date()
+                        ).exclude(status='cancelled')
+                        
+                        # Check if user confirmed override
+                        confirm_override = request.POST.get('confirm_override') == 'on'
+                        
+                        if not confirm_override:
+                            return render(request, 'staff_dashboard/schedules/add.html', {
+                                'form': form,
+                                'existing_schedules': existing_schedules,
+                                'today': datetime.now(),
+                                'duplicate_schedule': existing_schedule,
+                            })
+                        else:
+                            print(f"DEBUG: User confirmed override of duplicate schedule")
+                    
+                    # Store as naive datetime
+                    print(f"DEBUG: Storing as naive datetime")
+                    
+                    # Save the schedule
+                    schedule = form.save(commit=False)
+                    schedule.departure_time = dep_datetime  # Naive datetime
+                    schedule.arrival_time = arr_datetime    # Naive datetime
+                    schedule.save()
+                    
+                    print(f"DEBUG: Schedule saved with ID: {schedule.id}")
+                    print(f"DEBUG: Stored departure_time: {schedule.departure_time}")
+                    print(f"DEBUG: Stored arrival_time: {schedule.arrival_time}")
+                    
+                    messages.success(request, f'Schedule #{schedule.id} created successfully!')
+                    return redirect('schedule_list')
+                    
+                except Exception as e:
+                    print(f"DEBUG: Error in Ethiopian processing: {str(e)}")
+                    import traceback
+                    traceback.print_exc()
+                    messages.error(request, f'Error processing Ethiopian date: {str(e)}')
+                    return render(request, 'staff_dashboard/schedules/add.html', {'form': form})
+            
+            else:
+                # Gregorian calendar processing
+                try:
+                    # Get Gregorian date components
+                    greg_year = int(form.cleaned_data['gregorian_year'])
+                    greg_month = int(form.cleaned_data['gregorian_month'])
+                    greg_day = int(form.cleaned_data['gregorian_day'])
+                    
+                    print(f"DEBUG: Gregorian date: Year={greg_year}, Month={greg_month}, Day={greg_day}")
+                    
+                    # Get Gregorian time components (staff enters in 24-hour Ethiopia time)
+                    greg_dep_hour = int(request.POST.get('gregorian_departure_hour', '6'))
+                    greg_dep_minute = int(request.POST.get('gregorian_departure_minute', '0'))
+                    # Note: greg_dep_period is ignored since staff uses 24-hour format
+                    
+                    greg_arr_hour = int(request.POST.get('gregorian_arrival_hour', '14'))
+                    greg_arr_minute = int(request.POST.get('gregorian_arrival_minute', '0'))
+                    # Note: greg_arr_period is ignored since staff uses 24-hour format
+                    
+                    print(f"DEBUG: Gregorian Departure - Hour={greg_dep_hour}, Minute={greg_dep_minute}")
+                    print(f"DEBUG: Gregorian Arrival - Hour={greg_arr_hour}, Minute={greg_arr_minute}")
+                    
+                    # IMPORTANT: Staff enters Ethiopia local time (24-hour format)
+                    # We need to convert Ethiopia time to UTC for storage
+                    # Ethiopia is UTC+3, so subtract 3 hours for UTC
+                    
+                    # Convert from Ethiopia time to UTC
+                    dep_utc_hour = greg_dep_hour - 3
+                    if dep_utc_hour < 0:
+                        dep_utc_hour += 24
+                        
+                    arr_utc_hour = greg_arr_hour - 3  
+                    if arr_utc_hour < 0:
+                        arr_utc_hour += 24
+
+                    print(f"DEBUG: Ethiopia to UTC conversion - Departure: {greg_dep_hour}→{dep_utc_hour}, Arrival: {greg_arr_hour}→{arr_utc_hour}")
+
+                    # Create UTC datetimes for storage
+                    dep_datetime = datetime(
+                        greg_year, greg_month, greg_day,
+                        dep_utc_hour, greg_dep_minute
+                    )
+
+                    arr_datetime = datetime(
+                        greg_year, greg_month, greg_day,
+                        arr_utc_hour, greg_arr_minute
+                    )
+                    
+                    print(f"DEBUG: UTC datetimes for storage - Departure={dep_datetime}, Arrival={arr_datetime}")
+                    
+                    # If arrival time is earlier than departure time, assume it's the next day
+                    if arr_datetime <= dep_datetime:
+                        print(f"DEBUG: Arrival before departure, adding 1 day")
+                        arr_datetime += timedelta(days=1)
+                    
+                    # Get bus and route for duplicate checking
+                    bus = form.cleaned_data['bus']
+                    route = form.cleaned_data['route']
+                    
+                    # Check for duplicate schedule
+                    existing_schedule = Schedule.objects.filter(
+                        bus=bus,
+                        route=route,
+                        departure_time__date=dep_datetime.date()
+                    ).first()
+                    
+                    if existing_schedule:
+                        print(f"DEBUG: Duplicate schedule found: ID {existing_schedule.id}")
+                        # Add error to form
+                        form.add_error(None, 
+                            f'A schedule already exists for this bus on {dep_datetime.strftime("%B %d, %Y")}. '
+                            f'Existing schedule ID: {existing_schedule.id}')
+                        
+                        # Get all existing schedules for this bus on the same date for display
+                        existing_schedules = Schedule.objects.filter(
+                            bus=bus,
+                            route=route,
+                            departure_time__date=dep_datetime.date()
+                        ).exclude(status='cancelled')
+                        
+                        # Check if user confirmed override
+                        confirm_override = request.POST.get('confirm_override') == 'on'
+                        
+                        if not confirm_override:
+                            return render(request, 'staff_dashboard/schedules/add.html', {
+                                'form': form,
+                                'existing_schedules': existing_schedules,
+                                'today': datetime.now(),
+                                'duplicate_schedule': existing_schedule,
+                            })
+                        else:
+                            print(f"DEBUG: User confirmed override of duplicate schedule")
+                    
+                    # Store as naive datetime (UTC timezone)
+                    print(f"DEBUG: Storing as naive UTC datetime")
+                    
+                    # Save the schedule
+                    schedule = form.save(commit=False)
+                    schedule.departure_time = dep_datetime  # Naive datetime (UTC)
+                    schedule.arrival_time = arr_datetime    # Naive datetime (UTC)
+                    schedule.save()
+                    
+                    print(f"DEBUG: Gregorian schedule saved with ID: {schedule.id}")
+                    print(f"DEBUG: Stored departure_time (UTC): {schedule.departure_time}")
+                    print(f"DEBUG: Stored arrival_time (UTC): {schedule.arrival_time}")
+                    
+                    # Show success message with the times staff entered
+                    messages.success(request, f'Schedule #{schedule.id} created successfully! '
+                                            f'Departure: {greg_dep_hour:02d}:{greg_dep_minute:02d} Ethiopia time, '
+                                            f'Arrival: {greg_arr_hour:02d}:{greg_arr_minute:02d} Ethiopia time')
+                    return redirect('schedule_list')
+                    
+                except Exception as e:
+                    print(f"DEBUG: Error in Gregorian processing: {str(e)}")
+                    import traceback
+                    traceback.print_exc()
+                    messages.error(request, f'Error processing Gregorian date: {str(e)}')
+                    return render(request, 'staff_dashboard/schedules/add.html', {'form': form})
+        else:
+            # Form is invalid
+            print(f"DEBUG: Form validation failed")
+            messages.error(request, 'Please correct the errors below.')
     else:
+        # GET request
         form = ScheduleForm()
+        print(f"DEBUG: GET request, creating empty form")
     
     return render(request, 'staff_dashboard/schedules/add.html', {'form': form})
-
+# Schedule Edit and Delete
 @staff_required
 def schedule_edit(request, pk):
     schedule = get_object_or_404(Schedule, pk=pk)

@@ -2,14 +2,13 @@
 
 {% block content %}
 <div class="space-y-6">
-    <!-- Remove the debug section since we know it works -->
     <!-- Welcome Header -->
     <div class="text-center">
         <h1 class="text-4xl font-bold text-yellow-700 mb-2">Staff Dashboard</h1>
         <p class="text-gray-600 text-lg">Welcome back, {{ request.user.username }}! Here's your overview.</p>
     </div>
 
-    <!-- Statistics Grid - FIXED DISPLAY -->
+    <!-- Statistics Grid -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         <!-- Total Schedules -->
         <div class="bg-white rounded-xl shadow-lg p-6 border-l-4 border-blue-500">
@@ -23,7 +22,8 @@
                 </div>
             </div>
         </div>
-        <!-- Add this card to your dashboard statistics -->
+
+        <!-- Published Schedules -->
         <div class="bg-green-50 border border-green-200 rounded-xl p-6">
             <div class="flex items-center justify-between">
                 <div>
@@ -36,6 +36,7 @@
             </div>
             <p class="text-xs text-green-500 mt-2">Visible to customers</p>
         </div>
+
         <!-- Active Schedules -->
         <div class="bg-white rounded-xl shadow-lg p-6 border-l-4 border-green-500">
             <div class="flex items-center justify-between">
@@ -102,33 +103,6 @@
         </div>
     </div>
 
-    <!-- Calendar Section -->
-    <div class="bg-white rounded-xl shadow-lg p-6">
-        <h3 class="text-2xl font-bold text-yellow-700 mb-4 flex items-center">
-            <i class="fas fa-calendar-alt mr-3"></i>
-            Today's Date
-        </h3>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div class="text-center p-6 bg-blue-50 rounded-lg border-2 border-blue-200">
-                <h4 class="text-lg font-semibold text-blue-800 mb-3">Gregorian Calendar</h4>
-                <div class="text-2xl font-bold text-blue-600 mb-2">{{ today|date:"F j, Y" }}</div>
-                <div class="text-gray-600">{{ today|date:"l" }}</div>
-            </div>
-
-            <div class="text-center p-6 bg-green-50 rounded-lg border-2 border-green-200">
-                <h4 class="text-lg font-semibold text-green-800 mb-3">Ethiopian Calendar</h4>
-                <div class="text-2xl font-bold text-green-600 mb-2">
-                    {% if ethiopian_date.full_date_with_era %}
-                    {{ ethiopian_date.full_date_with_era }}
-                    {% else %}
-                    {{ ethiopian_date.full_date }}
-                    {% endif %}
-                </div>
-                <div class="text-gray-600">{{ ethiopian_date.day_name }}</div>
-            </div>
-        </div>
-    </div>
-
     <!-- Quick Actions -->
     <div class="bg-gradient-to-r from-yellow-50 to-yellow-100 rounded-xl shadow-lg p-6 border-2 border-yellow-200">
         <h3 class="text-2xl font-bold text-yellow-700 mb-6 flex items-center">
@@ -165,7 +139,7 @@
         </div>
     </div>
 
-    <!-- Additional Info Section -->
+    <!-- Dashboard Content -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <!-- Upcoming Schedules -->
         <div class="bg-white rounded-xl shadow-lg p-6">

@@ -1,57 +1,28 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <meta charset="utf-8">
     <style>
-        body { 
-            font-family: Arial, sans-serif; 
-            line-height: 1.6; 
-            margin: 0; 
-            padding: 0; 
-        }
-        .container { 
-            max-width: 600px; 
-            margin: 0 auto; 
-            padding: 20px; 
-        }
-        .header { 
-            background: #2c3e50; 
-            color: white; 
-            padding: 15px; 
-            text-align: center; 
-        }
-        .content { 
-            background: #f8f9fa; 
-            padding: 20px; 
-        }
-        .booking-info { 
-            background: white; 
-            padding: 15px; 
-            margin: 10px 0; 
-            border-left: 4px solid #3498db; 
-        }
+        body { font-family: Arial, sans-serif; }
+        .container { max-width: 600px; margin: 0 auto; }
+        .alert { background: #fff3cd; padding: 15px; border: 1px solid #ffeaa7; }
     </style>
 </head>
 <body>
     <div class="container">
-        <div class="header">
-            <h2>📦 New Booking Received</h2>
+        <h2>New Booking Notification</h2>
+        <div class="alert">
+            <p><strong>New booking received!</strong></p>
         </div>
         
-        <div class="content">
-            <p>A new booking has been made on Golden Bus:</p>
-            
-            <div class="booking-info">
-                <p><strong>Booking ID:</strong> {{ booking_id }}</p>
-                <p><strong>Customer:</strong> {{ user_name }}</p>
-                <p><strong>Customer Email:</strong> {{ customer_email }}</p>
-                <p><strong>Route:</strong> {{ route }}</p>
-                <p><strong>Seats:</strong> {{ seats }}</p>
-                <p><strong>Amount:</strong> {{ amount }} ETB</p>
-            </div>
-            
-            <p>This is an automated notification from Golden Bus system.</p>
-        </div>
+        <h3>Booking Details:</h3>
+        <ul>
+            <li><strong>Booking ID:</strong> {{ booking_id }}</li>
+            <li><strong>Customer:</strong> {{ user_name }}</li>
+            <li><strong>Email:</strong> {{ customer_email }}</li>
+            <li><strong>Route:</strong> {{ route }}</li>
+            <li><strong>Seats:</strong> {{ seats }}</li>
+            <li><strong>Amount:</strong> {{ amount }} ETB</li>
+        </ul>
     </div>
 </body>
 </html>

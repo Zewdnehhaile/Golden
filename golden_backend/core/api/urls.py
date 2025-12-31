@@ -38,4 +38,13 @@ urlpatterns = [
     path('cancel-booking/<int:booking_id>/', views.cancel_booking, name='cancel_booking'),
     path('test-api/', views.test_api, name='test_api'),
     path('set-language/', views.set_language_api, name='set_language_api'),
+    path('popular-routes/', views.popular_routes, name='popular_routes'), 
+    #Id Verification endpoints
+    path('verify-id/', views.verify_id, name='verify_id'),
+    path('check-id-status/', views.check_id_status, name='check_id_status'),
+    # In your api/urls.py file, add this line:
+
+    path('auth/user-status/', views.check_user_status, name='check_user_status'),
+    path('submit-unblock-appeal/', views.submit_unblock_appeal, name='submit_unblock_appeal'),
+    path('admin/pending-appeals/', views.get_pending_appeals, name='get_pending_appeals'),
 ]

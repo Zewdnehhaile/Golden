@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Bus, Menu, X, User, LogOut, Settings, BookOpen, Globe } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useTranslation } from '../../utils/TranslationContext';
@@ -17,12 +17,14 @@ const Header = ({
   const { user, logout, isAuthenticated } = useAuth();
   const { t, language, changeLanguage } = useTranslation();
   const location = useLocation();
+  const navigate = useNavigate();
   const isActive = (path) => location.pathname === path;
 
   const handleLogout = () => {
     logout();
     setIsUserMenuOpen(false);
   };
+
   // Add click outside handler for language menu
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -117,6 +119,20 @@ const Header = ({
     return cookieValue;
   };
 
+  // Handle My Bookings click - navigate if logged in, show login modal if not
+  const handleMyBookingsClick = (e) => {
+    e.preventDefault();
+    if (isAuthenticated) {
+      // User is logged in, navigate to bookings page
+      navigate('/bookings');
+      if (isMenuOpen) setIsMenuOpen(false); // Close mobile menu if open
+    } else {
+      // User is not logged in, open login modal with redirect to bookings
+      openLoginWithRedirect('/bookings');
+      if (isMenuOpen) setIsMenuOpen(false); // Close mobile menu if open
+    }
+  };
+
   return (
     <header className="bg-black border-b border-golden-600 sticky top-0 z-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -144,22 +160,13 @@ const Header = ({
               {t('search_buses')}
             </Link>
 
-            {/* My Bookings link - always rendered */}
-            {isAuthenticated && user?.role === 'customer' ? (
-              <Link
-                to="/bookings"
-                className={`${isActive('/bookings') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} transition-colors font-medium`}
-              >
-                {t('my_bookings')}
-              </Link>
-            ) : (
-              <button
-                onClick={() => openLoginWithRedirect('/bookings')}
-                className="text-gray-300 hover:text-golden-400 transition-colors font-medium"
-              >
-                {t('my_bookings')}
-              </button>
-            )}
+            {/* My Bookings link - always shown */}
+            <button
+              onClick={handleMyBookingsClick}
+              className={`${isActive('/bookings') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} transition-colors font-medium`}
+            >
+              {t('my_bookings')}
+            </button>
 
             <Link
               to="/contact"
@@ -281,22 +288,13 @@ const Header = ({
                 {t('search_buses')}
               </Link>
 
-              {isAuthenticated && user?.role === 'customer' ? (
-                <Link
-                  to="/bookings"
-                  className={`${isActive('/bookings') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} block px-3 py-2 rounded-md text-base font-medium transition-colors`}
-                  onClick={() => setIsMenuOpen(false)}
-                >
-                  {t('my_bookings')}
-                </Link>
-              ) : (
-                <button
-                  onClick={() => { setIsMenuOpen(false); openLoginWithRedirect('/bookings'); }}
-                  className="block w-full text-left px-3 py-2 rounded-md text-base font-medium text-gray-300 hover:text-golden-400 transition-colors"
-                >
-                  {t('my_bookings')}
-                </button>
-              )}
+              {/* My Bookings - always shown in mobile too */}
+              <button
+                onClick={handleMyBookingsClick}
+                className="block w-full text-left px-3 py-2 rounded-md text-base font-medium text-gray-300 hover:text-golden-400 transition-colors"
+              >
+                {t('my_bookings')}
+              </button>
 
               <Link
                 to="/contact"

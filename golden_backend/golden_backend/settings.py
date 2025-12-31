@@ -87,10 +87,7 @@ DATABASES = {
             'init_command': "SET time_zone = '+03:00'", 
             'charset': 'utf8mb4',
         },
-        'TIME_ZONE': 'Africa/Addis_Ababa',
-        'USE_TZ': True,
-        'USE_I18N': True,
-        'USE_L10N': True,
+       
     }
 }
 USE_I18N = True
@@ -112,11 +109,16 @@ AUTH_PASSWORD_VALIDATORS = [
 
 # Internationalization
 LANGUAGE_CODE = 'en-us'
+TIME_ZONE = 'UTC'
+USE_TZ = True
+USE_I18N = True
+USE_L10N = True,
 # Supported languages
 LANGUAGES = [
     ('en', 'English'),
     ('am', 'Amharic'),  # Amharic language code
 ]
+TESSERACT_CMD = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
 # Static files
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [

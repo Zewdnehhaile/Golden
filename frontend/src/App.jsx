@@ -32,6 +32,23 @@ const ProtectedRoute = ({ allowedRoles }) => {
     );
   }
 
+  // Check localStorage directly for copied URL access after logout
+  const storedUser = localStorage.getItem('golden-bus-user');
+  const storedToken = localStorage.getItem('golden-bus-token');
+
+  // If someone tries to access with copied URL but localStorage is cleared
+  if (!storedUser || !storedToken) {
+    console.log("Blocking copied URL access - no auth in localStorage");
+
+    // Clear any remaining session data
+    localStorage.clear();
+    sessionStorage.clear();
+
+    // Force redirect to home and prevent back navigation
+    window.history.pushState(null, null, '/');
+    return <Navigate to="/" replace />;
+  }
+
   // Redirect to login if not authenticated
   if (!isAuthenticated) {
     console.log("Not authenticated, redirecting to login");
@@ -144,7 +161,7 @@ function App() {
         <Route path="/settings" element={<UserSettings />} />
 
         {/* Protected routes */}
-        <Route element={<ProtectedRoute allowedRoles={['customer']} />}>
+        <Route element={<ProtectedRoute allowedRoles={['customer', 'staff', 'admin']} />}>
           <Route path="/booking/:busId" element={<Layout><Booking /></Layout>} />
           <Route path="/bookings" element={<Layout><MyBookings /></Layout>} />
           <Route path="/tickets" element={<Layout><Tickets /></Layout>} />

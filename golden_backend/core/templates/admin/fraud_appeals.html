@@ -1,0 +1,191 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls static admin_list %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <style>
+    .appeal-card {
+      background: #f8f9fa;
+      border: 1px solid #dee2e6;
+      border-radius: 5px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    .appeal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 15px;
+      padding-bottom: 10px;
+      border-bottom: 2px solid #e9ecef;
+    }
+    .user-info {
+      font-weight: bold;
+      color: #343a40;
+    }
+    .fraud-details {
+      background: white;
+      padding: 15px;
+      border-radius: 5px;
+      margin: 10px 0;
+    }
+    .appeal-text {
+      background: #fff3cd;
+      padding: 15px;
+      border-left: 4px solid #ffc107;
+      margin: 15px 0;
+      white-space: pre-wrap;
+      font-family: monospace;
+    }
+    .action-buttons {
+      display: flex;
+      gap: 10px;
+      margin-top: 15px;
+    }
+    .severity-high { color: #dc3545; font-weight: bold; }
+    .severity-critical { color: #721c24; font-weight: bold; background: #f8d7da; padding: 2px 8px; border-radius: 3px; }
+    .risk-score { 
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-weight: bold;
+      font-size: 12px;
+      color: white;
+    }
+    .risk-high { background: #dc3545; }
+    .risk-medium { background: #ffc107; color: black; }
+    .risk-low { background: #28a745; }
+    .empty-state {
+      text-align: center;
+      padding: 40px;
+      background: #f8f9fa;
+      border-radius: 5px;
+      color: #6c757d;
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.25em 0.4em;
+      font-size: 75%;
+      font-weight: 700;
+      line-height: 1;
+      text-align: center;
+      white-space: nowrap;
+      vertical-align: baseline;
+      border-radius: 0.25rem;
+    }
+    .badge-info {
+      color: #fff;
+      background-color: #17a2b8;
+    }
+    .form-group {
+      margin-bottom: 1rem;
+    }
+    .form-control {
+      display: block;
+      width: 100%;
+      padding: 0.375rem 0.75rem;
+      font-size: 1rem;
+      line-height: 1.5;
+      color: #495057;
+      background-color: #fff;
+      background-clip: padding-box;
+      border: 1px solid #ced4da;
+      border-radius: 0.25rem;
+    }
+    .button {
+      display: inline-block;
+      font-weight: 400;
+      text-align: center;
+      white-space: nowrap;
+      vertical-align: middle;
+      user-select: none;
+      border: 1px solid transparent;
+      padding: 0.375rem 0.75rem;
+      font-size: 1rem;
+      line-height: 1.5;
+      border-radius: 0.25rem;
+      cursor: pointer;
+      text-decoration: none;
+    }
+  </style>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <h1>🛡️ Pending Fraud Appeals ({{ appeals_count }})</h1>
+  
+  {% if messages %}
+    <ul class="messagelist">
+      {% for message in messages %}
+        <li{% if message.tags %} class="{{ message.tags }}"{% endif %}>{{ message|safe }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  
+  {% if appeals_count == 0 %}
+    <div class="empty-state">
+      <h2>🎉 No pending appeals!</h2>
+      <p>All fraud appeals have been reviewed.</p>
+      <a href="{% url 'admin:core_fraudattempt_changelist' %}" class="button" style="background: #6c757d; color: white;">← Back to Fraud Attempts</a>
+    </div>
+  {% else %}
+    {% for appeal in appeals %}
+      <div class="appeal-card">
+        <div class="appeal-header">
+          <div>
+            <h3 class="user-info">
+              👤 {{ appeal.user_name }} ({{ appeal.user_email }})
+              <span class="badge badge-info">Attempt #{{ appeal.previous_attempts }}</span>
+            </h3>
+            <small>Submitted {{ appeal.days_ago }} day{{ appeal.days_ago|pluralize }} ago • {{ appeal.detected_at }}</small>
+          </div>
+          <div>
+            <span class="severity-{{ appeal.severity }}">{{ appeal.severity|upper }}</span>
+            <span class="risk-score risk-{% if appeal.risk_score > 70 %}high{% elif appeal.risk_score > 30 %}medium{% else %}low{% endif %}">
+              Risk: {{ appeal.risk_score }}
+            </span>
+          </div>
+        </div>
+        
+        <div class="fraud-details">
+          <strong>🔍 Fraud Type:</strong> {{ appeal.fraud_type }}<br>
+          <strong>📄 Description:</strong> {{ appeal.description }}
+        </div>
+        
+        <div class="appeal-text">
+          <strong>📝 USER APPEAL TEXT:</strong><br><br>
+          {{ appeal.appeal_text }}
+        </div>
+        
+        <form method="POST" class="action-form">
+          {% csrf_token %}
+          <input type="hidden" name="fraud_id" value="{{ appeal.id }}">
+          
+          <div class="form-group">
+            <label for="admin_notes_{{ appeal.id }}"><strong>📋 Admin Decision Notes:</strong></label>
+            <textarea name="admin_notes" id="admin_notes_{{ appeal.id }}" rows="3" class="form-control" placeholder="Explain your decision... This will be visible to the user."></textarea>
+          </div>
+          
+          <div class="action-buttons">
+            <button type="submit" name="action" value="approve" class="button" style="background: #28a745; color: white;">
+              ✅ Approve Appeal & Unblock User
+            </button>
+            <button type="submit" name="action" value="reject" class="button" style="background: #dc3545; color: white;">
+              ❌ Reject Appeal (Keep Blocked)
+            </button>
+            <a href="{% url 'admin:core_fraudattempt_change' appeal.id %}" class="button" style="background: #6c757d; color: white;">
+              📋 View Full Details
+            </a>
+          </div>
+        </form>
+      </div>
+    {% endfor %}
+    
+    <div style="text-align: center; margin-top: 30px; padding-top: 20px; border-top: 1px solid #dee2e6;">
+      <a href="{% url 'admin:core_fraudattempt_changelist' %}" class="button" style="background: #6c757d; color: white;">
+        ← Back to All Fraud Attempts
+      </a>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

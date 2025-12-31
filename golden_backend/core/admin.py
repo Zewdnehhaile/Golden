@@ -18,6 +18,8 @@ import csv
 import pandas as pd
 from io import BytesIO
 import os
+from django.contrib import admin
+from .models import FraudAttempt
 from .models import User, Bus, Route, Schedule, Ticket, Payment, Feedback, Report, Checkin, Merchant, StripeTransaction
 from .models import RefundRequest
 # Try to import Ethiopian calendar, create fallback if not available
@@ -1267,7 +1269,366 @@ class GoldenBusAdminSite(admin.AdminSite):
             'active_schedules': Schedule.objects.filter(departure_time__gte=timezone.now()).count(),
         }
         return JsonResponse(data)
+# ========== FRAUD ATTEMPT ADMIN ==========
+# Add this to your FraudAttemptAdmin class:
+@admin.register(FraudAttempt)
+class FraudAttemptAdmin(admin.ModelAdmin):
+    list_display = ('id', 'user', 'fraud_type', 'severity', 'risk_score', 'is_blocked', 'detected_at', 'review_status', 'appeal_status')
+    list_filter = ('fraud_type', 'severity', 'is_blocked', 'review_status', 'detected_at', 'appeal_status')
+    search_fields = ('user__email', 'user__username', 'description', 'booking_reference')
+    readonly_fields = ('detected_at', 'appeal_submitted_at')
+    list_per_page = 50
+    date_hierarchy = 'detected_at'
+    ordering = ('-detected_at',)
+    
+    # ========== CUSTOM URLS FOR APPEALS PAGE ==========
+    def get_urls(self):
+        from django.urls import path
+        urls = super().get_urls()
+        custom_urls = [
+            path('pending-appeals/', self.admin_site.admin_view(self.pending_appeals_view), name='core_fraudattempt_pending_appeals'),
+        ]
+        return custom_urls + urls
+    
+    # ========== CUSTOM APPEALS VIEW ==========
+    def pending_appeals_view(self, request):
+        """Custom admin page to view pending appeals"""
+        from django.shortcuts import render, redirect
+        from django.contrib import messages
+        from django.core.mail import send_mail
+        from django.conf import settings
+        
+        # Check if user is superuser
+        if not request.user.is_superuser:
+            messages.error(request, "❌ Access denied. Superuser permission required.")
+            return redirect('admin:index')
+        
+        # Get pending fraud appeals
+        pending_frauds = FraudAttempt.objects.filter(
+            requires_review=True,
+            review_status='pending'
+        ).order_by('-detected_at')
+        
+        # Process form submissions
+        if request.method == 'POST' and 'action' in request.POST:
+            fraud_id = request.POST.get('fraud_id')
+            action = request.POST.get('action')
+            admin_notes = request.POST.get('admin_notes', '').strip()
+            
+            try:
+                fraud = FraudAttempt.objects.get(id=fraud_id)
+                
+                if action == 'approve':
+                    # Approve appeal
+                    fraud.user.is_active = True
+                    fraud.user.save()
+                    
+                    fraud.appeal_status = 'approved'
+                    fraud.appeal_review_notes = f"""
+=== APPEAL APPROVED ===
+Date: {timezone.now().strftime('%Y-%m-%d %H:%M:%S')}
+Admin: {request.user.username}
+Decision: APPROVED
+Notes: {admin_notes}
+User has been unblocked.
+"""
+                    fraud.review_status = 'false_positive'
+                    fraud.is_blocked = False
+                    fraud.requires_review = False
+                    fraud.resolved_at = timezone.now()
+                    fraud.reviewed_by = request.user
+                    fraud.reviewed_at = timezone.now()
+                    fraud.save()
+                    
+                    # Send email to user
+                    try:
+                        send_mail(
+                            subject='✅ GoldenBus - Your Appeal Has Been Approved',
+                            message=f"""Hello {fraud.user.get_full_name() or fraud.user.username},
 
+Your appeal has been reviewed and APPROVED.
+
+Your account has been unblocked and you can now book tickets again.
+
+📋 ADMIN NOTES:
+{admin_notes}
+
+You can now log in at http://localhost:3000/login and continue using GoldenBus.
+
+Best regards,
+GoldenBus Team
+busgolden00@gmail.com""",
+                            from_email=settings.DEFAULT_FROM_EMAIL,
+                            recipient_list=[fraud.user.email],
+                            fail_silently=True,
+                        )
+                    except Exception as e:
+                        print(f"📧 Email error: {e}")
+                    
+                    messages.success(request, f"✅ Appeal approved. User {fraud.user.email} unblocked. Email sent.")
+                
+                elif action == 'reject':
+                    # Reject appeal
+                    fraud.appeal_status = 'rejected'
+                    fraud.appeal_review_notes = f"""
+=== APPEAL REJECTED ===
+Date: {timezone.now().strftime('%Y-%m-%d %H:%M:%S')}
+Admin: {request.user.username}
+Decision: REJECTED
+Notes: {admin_notes}
+User remains blocked.
+"""
+                    fraud.review_status = 'confirmed'
+                    fraud.is_blocked = True
+                    fraud.requires_review = False
+                    fraud.reviewed_by = request.user
+                    fraud.reviewed_at = timezone.now()
+                    fraud.save()
+                    
+                    # Send email to user
+                    try:
+                        send_mail(
+                            subject='❌ GoldenBus - Your Appeal Has Been Rejected',
+                            message=f"""Hello {fraud.user.get_full_name() or fraud.user.username},
+
+Your appeal has been reviewed and REJECTED.
+
+Your account remains blocked due to: {fraud.description}
+
+📋 ADMIN NOTES:
+{admin_notes}
+
+If you believe this is an error, please email busgolden00@gmail.com with more details.
+
+Best regards,
+GoldenBus Team
+busgolden00@gmail.com""",
+                            from_email=settings.DEFAULT_FROM_EMAIL,
+                            recipient_list=[fraud.user.email],
+                            fail_silently=True,
+                        )
+                    except Exception as e:
+                        print(f"📧 Email error: {e}")
+                    
+                    messages.success(request, f"❌ Appeal rejected. User {fraud.user.email} remains blocked. Email sent.")
+            
+            except FraudAttempt.DoesNotExist:
+                messages.error(request, "❌ Fraud attempt not found.")
+        
+        # Prepare data for template
+        appeals_data = []
+        for fraud in pending_frauds:
+            # Extract appeal text from review_notes
+            appeal_text = 'No appeal text found'
+            if fraud.review_notes:
+                if 'APPEAL TEXT:' in fraud.review_notes:
+                    try:
+                        parts = fraud.review_notes.split('APPEAL TEXT:')
+                        if len(parts) > 1:
+                            appeal_part = parts[1]
+                            if '\n\nPrevious notes:' in appeal_part:
+                                appeal_text = appeal_part.split('\n\nPrevious notes:')[0].strip()
+                            else:
+                                appeal_text = appeal_part.strip()
+                    except:
+                        appeal_text = fraud.review_notes
+            
+            appeals_data.append({
+                'id': fraud.id,
+                'user_email': fraud.user.email,
+                'user_name': fraud.user.get_full_name() or fraud.user.username,
+                'fraud_type': fraud.get_fraud_type_display(),
+                'description': fraud.description,
+                'detected_at': fraud.detected_at.strftime('%Y-%m-%d %H:%M:%S'),
+                'days_ago': (timezone.now() - fraud.detected_at).days,
+                'severity': fraud.severity,
+                'risk_score': fraud.risk_score,
+                'appeal_text': appeal_text,
+                'previous_attempts': FraudAttempt.objects.filter(user=fraud.user).count(),
+            })
+        
+        context = {
+            'title': 'Pending Fraud Appeals',
+            'appeals': appeals_data,
+            'appeals_count': len(appeals_data),
+            'opts': self.model._meta,
+            **self.admin_site.each_context(request),
+        }
+        
+        return render(request, 'admin/fraud_appeals.html', context)
+    
+    # ========== CUSTOM ADMIN LIST VIEW ==========
+    def changelist_view(self, request, extra_context=None):
+        extra_context = extra_context or {}
+        
+        # Add pending appeals count for superusers
+        if request.user.is_superuser:
+            pending_count = FraudAttempt.objects.filter(
+                requires_review=True,
+                review_status='pending'
+            ).count()
+            
+            extra_context.update({
+                'pending_appeals_count': pending_count,
+                'show_appeals_button': True,
+            })
+        
+        return super().changelist_view(request, extra_context=extra_context)
+    
+    def get_list_display(self, request):
+        list_display = list(super().get_list_display(request))
+        if request.user.is_superuser:
+            # Add a custom column for superusers
+            if 'appeal_status' not in list_display:
+                list_display.append('appeal_status')
+        return list_display
+    
+    # ========== PERMISSION CONTROL ==========
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        if not request.user.is_superuser:
+            # Remove appeal actions for non-superusers
+            action_blacklist = ['approve_appeal', 'reject_appeal', 'block_user', 'unblock_user']
+            for action in action_blacklist:
+                if action in actions:
+                    del actions[action]
+        return actions
+    
+    def get_readonly_fields(self, request, obj=None):
+        readonly_fields = list(super().get_readonly_fields(request, obj))
+        if not request.user.is_superuser:
+            # Non-superusers can only view, not edit
+            readonly_fields.extend([
+                'user', 'fraud_type', 'description', 'severity', 'risk_score',
+                'id_type', 'user_provided_fan', 'user_provided_fin', 
+                'extracted_fan', 'extracted_fin', 'booking_reference', 
+                'passenger_name', 'ip_address', 'user_agent',
+                'is_blocked', 'requires_review', 'review_status', 
+                'reviewed_by', 'review_notes', 'appeal_text',
+                'appeal_status', 'appeal_review_notes', 'reviewed_at', 'resolved_at'
+            ])
+        return readonly_fields
+    
+    # ========== ACTIONS ==========
+    actions = ['approve_appeal', 'reject_appeal', 'block_user', 'unblock_user', 'export_to_csv', 'export_to_excel']
+    
+    def approve_appeal(self, request, queryset):
+        """Approve user appeal and unblock them - SUPERUSER ONLY"""
+        if not request.user.is_superuser:
+            self.message_user(request, "❌ Permission denied. Only superusers can approve appeals.", level='error')
+            return
+        
+        approved_count = 0
+        for fraud in queryset.filter(appeal_status='pending_review'):
+            fraud.user.is_active = True
+            fraud.user.save()
+            
+            fraud.appeal_status = 'approved'
+            fraud.appeal_review_notes = f"Appeal approved by {request.user.username} on {timezone.now().strftime('%Y-%m-%d %H:%M')}. User unblocked."
+            fraud.review_status = 'false_positive'
+            fraud.is_blocked = False
+            fraud.requires_review = False
+            fraud.resolved_at = timezone.now()
+            fraud.reviewed_by = request.user
+            fraud.reviewed_at = timezone.now()
+            fraud.save()
+            
+            approved_count += 1
+        
+        self.message_user(request, f"✅ Approved {approved_count} appeal(s) and unblocked user(s)")
+    approve_appeal.short_description = "✅ Approve appeal & unblock user"
+    
+    def reject_appeal(self, request, queryset):
+        """Reject user appeal and keep them blocked - SUPERUSER ONLY"""
+        if not request.user.is_superuser:
+            self.message_user(request, "❌ Permission denied. Only superusers can reject appeals.", level='error')
+            return
+        
+        rejected_count = 0
+        for fraud in queryset.filter(appeal_status='pending_review'):
+            fraud.appeal_status = 'rejected'
+            fraud.appeal_review_notes = f"Appeal rejected by {request.user.username} on {timezone.now().strftime('%Y-%m-%d %H:%M')}. User remains blocked."
+            fraud.review_status = 'confirmed'
+            fraud.is_blocked = True
+            fraud.requires_review = False
+            fraud.reviewed_by = request.user
+            fraud.reviewed_at = timezone.now()
+            fraud.save()
+            
+            rejected_count += 1
+        
+        self.message_user(request, f"❌ Rejected {rejected_count} appeal(s)")
+    reject_appeal.short_description = "❌ Reject appeal (keep blocked)"
+    
+    def block_user(self, request, queryset):
+        """Manually block user - SUPERUSER ONLY"""
+        if not request.user.is_superuser:
+            self.message_user(request, "❌ Permission denied. Only superusers can block users.", level='error')
+            return
+        
+        blocked_count = 0
+        for fraud in queryset:
+            fraud.user.is_active = False
+            fraud.user.save()
+            
+            fraud.is_blocked = True
+            fraud.review_status = 'confirmed'
+            fraud.save()
+            
+            blocked_count += 1
+        
+        self.message_user(request, f"🚫 Blocked {blocked_count} user(s)")
+    block_user.short_description = "🚫 Block user account"
+    
+    def unblock_user(self, request, queryset):
+        """Manually unblock user - SUPERUSER ONLY"""
+        if not request.user.is_superuser:
+            self.message_user(request, "❌ Permission denied. Only superusers can unblock users.", level='error')
+            return
+        
+        unblocked_count = 0
+        for fraud in queryset:
+            fraud.user.is_active = True
+            fraud.user.save()
+            
+            fraud.is_blocked = False
+            fraud.save()
+            
+            unblocked_count += 1
+        
+        self.message_user(request, f"✅ Unblocked {unblocked_count} user(s)")
+    unblock_user.short_description = "✅ Unblock user account"
+    
+    # ========== FIELDSETS ==========
+    fieldsets = (
+        ('Basic Information', {
+            'fields': ('user', 'fraud_type', 'description', 'severity', 'risk_score')
+        }),
+        ('ID Details', {
+            'fields': ('id_type', 'user_provided_fan', 'user_provided_fin', 'extracted_fan', 'extracted_fin')
+        }),
+        ('Booking Info', {
+            'fields': ('booking_reference', 'passenger_name')
+        }),
+        ('Technical Details', {
+            'fields': ('ip_address', 'user_agent', 'detected_at')
+        }),
+        ('Review Status', {
+            'fields': ('is_blocked', 'requires_review', 'review_status', 'reviewed_by', 'review_notes', 'reviewed_at', 'resolved_at')
+        }),
+        ('Appeal Information', {
+            'fields': ('appeal_text', 'appeal_submitted_at', 'appeal_status', 'appeal_review_notes'),
+            'classes': ('collapse',),
+            'description': 'User appeal information'
+        }),
+    )
+    
+    # ========== SAVE MODEL ==========
+    def save_model(self, request, obj, form, change):
+        if change and 'review_status' in form.changed_data:
+            if form.cleaned_data['review_status'] in ['confirmed', 'resolved']:
+                obj.resolved_at = timezone.now()
+        super().save_model(request, obj, form, change)    
 # Create custom admin site instance
 admin_site = GoldenBusAdminSite(name='goldenbus_admin')
 
@@ -1284,3 +1645,4 @@ admin_site.register(Checkin, CheckinAdmin)
 admin_site.register(Merchant, MerchantAdmin)
 admin_site.register(StripeTransaction, StripeTransactionAdmin)
 admin_site.register(RefundRequest, RefundRequestAdmin)
+admin_site.register(FraudAttempt, FraudAttemptAdmin)

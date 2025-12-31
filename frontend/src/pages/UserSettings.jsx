@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from "react";
-import { Eye, EyeOff } from "lucide-react"; // for eye icon
+import { Eye, EyeOff } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useTranslation } from '../utils/TranslationContext';
+
 const UserSettings = () => {
+    const { t } = useTranslation();
     const [user, setUser] = useState(null);
     const [fullName, setFullName] = useState(user?.full_name || "");
 
@@ -43,15 +46,15 @@ const UserSettings = () => {
             });
             const data = await res.json();
             if (res.ok) {
-                showPopup("Name updated successfully!");
+                showPopup(t('name_update_success'));
                 const updatedUser = { ...user, fullName };
                 setUser(updatedUser);
                 localStorage.setItem("golden-bus-user", JSON.stringify(updatedUser));
             } else {
-                showPopup(data.error || "Failed to update name", "error");
+                showPopup(data.error || t('name_update_failed'), "error");
             }
         } catch (err) {
-            showPopup("Network error", "error");
+            showPopup(t('network_error'), "error");
         }
     };
 
@@ -66,12 +69,12 @@ const UserSettings = () => {
             const data = await res.json();
             if (data.success) {
                 setOtpSent(true);
-                showPopup("OTP sent to your email!");
+                showPopup(t('otp_sent'));
             } else {
-                showPopup(data.error || "Failed to send OTP", "error");
+                showPopup(data.error || t('otp_failed'), "error");
             }
         } catch (err) {
-            showPopup("Network error", "error");
+            showPopup(t('network_error'), "error");
         }
     };
 
@@ -85,111 +88,114 @@ const UserSettings = () => {
             });
             const data = await res.json();
             if (data.success) {
-                showPopup("Password updated successfully!");
+                showPopup(t('password_update_success'));
                 setOtpSent(false);
                 setOtp("");
                 setNewPassword("");
                 setShowPassword(false);
             } else {
-                showPopup(data.message || "Failed to reset password", "error");
+                showPopup(data.message || t('password_reset_failed'), "error");
             }
         } catch (err) {
-            showPopup("Network error", "error");
+            showPopup(t('network_error'), "error");
         }
     };
+    
     return (
-        <div className="max-w-2xl mx-auto p-6">
-            {/* Centered Popup */}
-            {popup.show && (
-                <div
-                    className={`fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 px-6 py-3 rounded-lg shadow-lg text-white z-50 ${popup.type === "error" ? "bg-red-500" : "bg-green-500"
-                        }`}
-                >
-                    {popup.message}
-                </div>
-            )}
-
-            {/* Back to Home   */}
-            <div className="mb-4">
-                <Link
-                    to="/"
-                    className="text-golden-500 hover:text-golden-400 font-medium"
-                >
-                    &larr; Back to Home
-                </Link>
-            </div>
-            
-            <h2 className="text-3xl font-bold mb-6 text-center text-white">
-                User Settings
-            </h2>
-
-            {/* Update Name */}
-            <div className="bg-gray-900 shadow-md rounded-lg p-5 mb-6 border border-golden-600">
-                <h3 className="text-xl font-semibold mb-3 text-golden-500">
-                    Update Full Name
-                </h3>
-                <input
-                    type="text"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    className="border w-full p-2 rounded mb-3 bg-gray-800 text-white border-gray-700"
-                    placeholder="Enter new full name"
-                />
-                <button
-                    onClick={handleNameUpdate}
-                    className="bg-golden-600 text-black px-4 py-2 rounded w-full"
-                >
-                    Save Name
-                </button>
-            </div>
-
-            {/* Password Reset */}
-            <div className="bg-gray-900 shadow-md rounded-lg p-5 border border-golden-600">
-                <h3 className="text-xl font-semibold mb-3 text-golden-500">
-                    Reset Password
-                </h3>
-                {!otpSent && (
-                    <button
-                        onClick={handleSendOtp}
-                        className="bg-yellow-600 text-black px-4 py-2 rounded w-full"
+        <div className="min-h-screen bg-black py-12">
+            <div className="max-w-2xl mx-auto p-6">
+                {/* Centered Popup */}
+                {popup.show && (
+                    <div
+                        className={`fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 px-6 py-3 rounded-lg shadow-lg text-white z-50 ${popup.type === "error" ? "bg-red-500" : "bg-green-500"
+                            }`}
                     >
-                        Send OTP
-                    </button>
+                        {popup.message}
+                    </div>
                 )}
 
-                {otpSent && (
-                    <>
-                        <input
-                            type="text"
-                            value={otp}
-                            onChange={(e) => setOtp(e.target.value)}
-                            className="border w-full p-2 rounded mb-3 mt-3 bg-gray-800 text-white border-gray-700"
-                            placeholder="Enter OTP"
-                        />
-                        <div className="relative">
-                            <input
-                                type={showPassword ? "text" : "password"}
-                                value={newPassword}
-                                onChange={(e) => setNewPassword(e.target.value)}
-                                className="border w-full p-2 rounded mb-3 bg-gray-800 text-white border-gray-700 pr-10"
-                                placeholder="Enter new password"
-                            />
-                            <button
-                                type="button"
-                                onClick={() => setShowPassword(!showPassword)}
-                                className="absolute right-2 top-1/2 transform -translate-y-1/2 text-gray-400"
-                            >
-                                {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
-                            </button>
-                        </div>
+                {/* Back to Home   */}
+                <div className="mb-4">
+                    <Link
+                        to="/"
+                        className="text-golden-500 hover:text-golden-400 font-medium"
+                    >
+                        &larr; {t('back_to_home')}
+                    </Link>
+                </div>
+                
+                <h2 className="text-3xl font-bold mb-6 text-center text-white">
+                    {t('user_settings')}
+                </h2>
+
+                {/* Update Name */}
+                <div className="bg-gray-900 shadow-md rounded-lg p-5 mb-6 border border-golden-600">
+                    <h3 className="text-xl font-semibold mb-3 text-golden-500">
+                        {t('update_name')}
+                    </h3>
+                    <input
+                        type="text"
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        className="border w-full p-2 rounded mb-3 bg-gray-800 text-white border-gray-700"
+                        placeholder={t('enter_new_full_name')}
+                    />
+                    <button
+                        onClick={handleNameUpdate}
+                        className="bg-golden-600 hover:bg-golden-700 text-black px-4 py-2 rounded w-full font-medium"
+                    >
+                        {t('save_name')}
+                    </button>
+                </div>
+
+                {/* Password Reset */}
+                <div className="bg-gray-900 shadow-md rounded-lg p-5 border border-golden-600">
+                    <h3 className="text-xl font-semibold mb-3 text-golden-500">
+                        {t('reset_password')}
+                    </h3>
+                    {!otpSent && (
                         <button
-                            onClick={handleResetPassword}
-                            className="bg-green-600 text-black px-4 py-2 rounded w-full"
+                            onClick={handleSendOtp}
+                            className="bg-yellow-600 hover:bg-yellow-700 text-black px-4 py-2 rounded w-full font-medium"
                         >
-                            Reset Password
+                            {t('send_otp')}
                         </button>
-                    </>
-                )}
+                    )}
+
+                    {otpSent && (
+                        <>
+                            <input
+                                type="text"
+                                value={otp}
+                                onChange={(e) => setOtp(e.target.value)}
+                                className="border w-full p-2 rounded mb-3 mt-3 bg-gray-800 text-white border-gray-700"
+                                placeholder={t('enter_otp')}
+                            />
+                            <div className="relative">
+                                <input
+                                    type={showPassword ? "text" : "password"}
+                                    value={newPassword}
+                                    onChange={(e) => setNewPassword(e.target.value)}
+                                    className="border w-full p-2 rounded mb-3 bg-gray-800 text-white border-gray-700 pr-10"
+                                    placeholder={t('enter_new_password')}
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => setShowPassword(!showPassword)}
+                                    className="absolute right-2 top-1/2 transform -translate-y-1/2 text-gray-400"
+                                >
+                                    {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                                </button>
+                            </div>
+                            <button
+                                onClick={handleResetPassword}
+                                className="bg-green-600 hover:bg-green-700 text-black px-4 py-2 rounded w-full font-medium"
+                            >
+                                {t('reset_password_button')}
+                            </button>
+                        </>
+                    )}
+                </div>
             </div>
         </div>
     );

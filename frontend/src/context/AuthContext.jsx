@@ -10,15 +10,28 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     const storedUser = localStorage.getItem('golden-bus-user');
-    const storedToken = localStorage.getItem('golden-bus-token'); // Get stored token
+    const storedToken = localStorage.getItem('golden-bus-token');
+
+    console.log('🔍 AuthContext - Loading user from localStorage:', {
+      storedUser: storedUser,
+      storedToken: storedToken ? 'exists' : 'missing'
+    });
 
     if (storedUser && storedToken) {
-      setUser(JSON.parse(storedUser));
-      setToken(storedToken); // Set token from localStorage
+      try {
+        const parsedUser = JSON.parse(storedUser);
+        console.log('🔍 AuthContext - Parsed user:', parsedUser);
+        setUser(parsedUser);
+        setToken(storedToken);
+      } catch (error) {
+        console.error('❌ AuthContext - Error parsing user data:', error);
+        console.error('❌ Raw storedUser:', storedUser);
+        logout(); // Clear corrupted data
+      }
     }
     setIsLoading(false);
   }, []);
-
+   
   // Login function
   // In your AuthContext.jsx, update the login function:
   // In AuthContext.jsx, update the login function:
@@ -49,24 +62,18 @@ export const AuthProvider = ({ children }) => {
         return { error: data.message || "Login failed" };
       }
 
+      // Allow all user types (customer, staff, admin)
+      console.log("🔑 AUTH: Login successful for user type:", data.user?.user_type);
+
       // Store user data
       localStorage.setItem("golden-bus-user", JSON.stringify(data.user));
       localStorage.setItem("golden-bus-token", data.token);
       setUser(data.user);
-      console.log("🔑 AUTH: User data after login:", data.user);
-      console.log("🔑 AUTH: User type:", data.user?.user_type);
-      console.log("🔑 AUTH: User data after login:", data.user);
-      console.log("🔑 AUTH: All user properties:", Object.keys(data.user));
-      console.log("🔑 AUTH: Full user object:", JSON.stringify(data.user, null, 2));
       setToken(data.token);
-
-      console.log("🔑 AUTH: Login successful for user:", data.user.email);
-      console.log("🔑 AUTH: Redirect path passed:", redirectPath);
 
       // Store redirect path for use after login
       if (redirectPath) {
         localStorage.setItem("loginRedirect", redirectPath);
-        console.log("🔑 AUTH: Saved redirect to localStorage:", redirectPath);
       }
 
       setIsLoading(false);
@@ -95,15 +102,24 @@ export const AuthProvider = ({ children }) => {
         password: formData.password,
         password2: formData.confirmPassword,
       });
+
+      // Success
       setUser(res.data.user);
-      setToken(res.data.token); // Set token from registration
+      setToken(res.data.token);
       localStorage.setItem('golden-bus-user', JSON.stringify(res.data.user));
-      localStorage.setItem('golden-bus-token', res.data.token); // Store token
+      localStorage.setItem('golden-bus-token', res.data.token);
       setIsLoading(false);
       return true;
+
     } catch (err) {
       setIsLoading(false);
-      return err.response?.data || false;
+      console.error('Registration error:', err.response?.data || err.message);
+
+      if (err.response?.data) {
+        return err.response.data; // Should be {success: false, message: '...'}
+      } else {
+        return { message: 'Registration failed' };
+      }
     }
   };
 
@@ -130,12 +146,49 @@ export const AuthProvider = ({ children }) => {
       return err.response?.data || { error: "Failed to reset password" };
     }
   };
-
   const logout = () => {
+    console.log('🔄 Starting logout process...');
+
+    // Clear all auth data
     setUser(null);
-    setToken(null); // Clear token
+    setToken(null);
     localStorage.removeItem('golden-bus-user');
     localStorage.removeItem('golden-bus-token');
+    localStorage.removeItem('loginRedirect');
+
+    // Clear booking-related data
+    localStorage.removeItem('selectedSeats');
+    localStorage.removeItem('bookingProgress');
+    localStorage.removeItem('passengerInfo');
+
+    // Clear all session storage
+    sessionStorage.clear();
+    console.log('✅ Local and session storage cleared');
+
+    // Disable browser back/forward buttons
+    window.history.pushState(null, null, window.location.href);
+    console.log('✅ Browser history state pushed');
+
+    // Block back/forward navigation
+    const blockNavigation = function (event) {
+      window.history.pushState(null, null, window.location.href);
+      console.log('🚫 Blocked back/forward navigation attempt');
+    };
+    window.onpopstate = blockNavigation;
+
+    // Also clear any ongoing booking state in memory
+    if (window.bookingState) {
+      delete window.bookingState;
+    }
+
+    console.log('✅ Logout complete, redirecting to home...');
+
+    // Force redirect to home page after a short delay
+    setTimeout(() => {
+      window.location.href = '/';
+      // Optional: reload to clear React state
+      // window.location.reload();
+    }, 100);
   };
 
   return (

@@ -1,17 +1,130 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { MapPin, Calendar, Clock, Users, Filter, ChevronDown, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTranslation } from '../utils/TranslationContext';
 
+// SearchableDropdown component - UPDATED FOR BILINGUAL SUPPORT
+const SearchableDropdown = ({
+  label,
+  name,
+  value,
+  onChange,
+  options, // Now expects array of objects: {label, amLabel}
+  placeholder,
+  required = false,
+  disabledOptions = [],
+  t,
+  language // Add language prop
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const inputRef = useRef(null);
+
+  // Filter options based on search term (in both languages)
+  const filteredOptions = options.filter(option => {
+    const englishMatch = option.label.toLowerCase().includes(searchTerm.toLowerCase());
+    const amharicMatch = option.amLabel.includes(searchTerm);
+    return englishMatch || amharicMatch;
+  });
+
+  // Handle option selection
+  const handleSelect = (option) => {
+    onChange({ target: { name, value: option.label } }); // Store English label
+    setIsOpen(false);
+    setSearchTerm('');
+  };
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (inputRef.current && !inputRef.current.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Find the selected option object
+  const selectedOption = options.find(opt => opt.label === value);
+
+  return (
+    <div className="relative" ref={inputRef}>
+      <label className="block text-sm font-medium text-gray-300 mb-2">
+        {t(label.toLowerCase())} {required && '*'}
+      </label>
+
+      {/* Input field that shows selected value and allows typing */}
+      <div className="relative">
+        <input
+          type="text"
+          name={name}
+          value={isOpen ? searchTerm : language === 'am' && selectedOption ? selectedOption.amLabel : value}
+          onChange={(e) => {
+            setSearchTerm(e.target.value);
+            if (!isOpen) setIsOpen(true);
+          }}
+          onFocus={() => setIsOpen(true)}
+          placeholder={placeholder || t(`search_${label.toLowerCase()}`)}
+          className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-golden-500 pr-10"
+        />
+        <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
+          <ChevronDown className={`h-4 w-4 text-gray-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+        </div>
+      </div>
+
+      {/* Dropdown menu */}
+      {isOpen && (
+        <div className="absolute z-10 w-full mt-1 bg-gray-800 border border-gray-600 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+          {filteredOptions.length > 0 ? (
+            filteredOptions.map((option) => (
+              <button
+                key={option.label}
+                type="button"
+                onClick={() => handleSelect(option)}
+                className={`w-full text-left px-3 py-2 hover:bg-gray-700 ${value === option.label ? 'bg-golden-900/30 text-golden-400' : 'text-white'} ${disabledOptions.includes(option.label) ? 'opacity-50 cursor-not-allowed' : ''}`}
+                disabled={disabledOptions.includes(option.label)}
+              >
+                <div className="flex flex-col">
+                  <span className={language === 'am' ? 'font-semibold' : ''}>
+                    {language === 'am' ? option.amLabel : option.label}
+                  </span>
+                  <span className="text-xs text-gray-400">
+                    {language === 'am' ? option.label : option.amLabel}
+                  </span>
+                </div>
+              </button>
+            ))
+          ) : (
+            <div className="px-3 py-2 text-gray-400 text-sm">
+              {t('no_cities_found')}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Selected value indicator */}
+      {value && !isOpen && (
+        <div className="text-xs text-green-400 mt-1 flex items-center">
+          <MapPin className="h-3 w-3 mr-1" />
+          {t('selected')}: {language === 'am' && selectedOption ? selectedOption.amLabel : value}
+        </div>
+      )}
+    </div>
+  );
+};
+
 const Search = ({ openLoginModal }) => {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const { isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [initialLoading, setInitialLoading] = useState(true);
 
   // State variables
   const [buses, setBuses] = useState([]);
+  const [allPublishedSchedules, setAllPublishedSchedules] = useState([]);
   const [loading, setLoading] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
@@ -41,29 +154,81 @@ const Search = ({ openLoginModal }) => {
   const date = searchParams.get('date') || today;
   const passengers = searchParams.get('passengers') || '1';
 
-  // Common Ethiopian cities for dropdown
-  const commonEthiopianCities = [
-    'Addis Ababa',
-    'Dire Dawa',
-    'Adama',
-    'Mekele',
-    'Gondar',
-    'Bahir Dar',
-    'Hawassa',
-    'Jimma',
-    'Harar',
-    'Dessie',
-    'Asella',
-    'Arba Minch',
-    'Jijiga',
-    'Shashamane',
-    'Debre Markos',
-    'Sodo',
-    'Adigrat',
-    'Nekemte',
-    'Debre Birhan',
-    'Assosa'
-  ];
+ // Update the commonEthiopianCities array to include both English and Amharic
+const commonEthiopianCities = [
+  // Format: {label: 'English', amLabel: 'Amharic'}
+  {label: 'Addis Ababa', amLabel: 'አዲስ አበባ'},
+  {label: 'Dire Dawa', amLabel: 'ድሬ ዳዋ'},
+  {label: 'Adama', amLabel: 'አዳማ'},
+  {label: 'Mekele', amLabel: 'መቀሌ'},
+  {label: 'Gondar', amLabel: 'ጎንደር'},
+  {label: 'Bahir Dar', amLabel: 'ባሕር ዳር'},
+  {label: 'Hawassa', amLabel: 'ሀዋሳ'},
+  {label: 'Jimma', amLabel: 'ጅማ'},
+  {label: 'Harar', amLabel: 'ሐረር'},
+  {label: 'Dessie', amLabel: 'ደሴ'},
+  {label: 'Asella', amLabel: 'አሰላ'},
+  {label: 'Arba Minch', amLabel: 'አርባ ምንጭ'},
+  {label: 'Jijiga', amLabel: 'ጅጅጋ'},
+  {label: 'Shashamane', amLabel: 'ሻሸመኔ'},
+  {label: 'Debre Markos', amLabel: 'ደብረ ማርቆስ'},
+  {label: 'Sodo', amLabel: 'ሶዶ'},
+  {label: 'Adigrat', amLabel: 'አዲግራት'},
+  {label: 'Nekemte', amLabel: 'ነቀምት'},
+  {label: 'Debre Birhan', amLabel: 'ደብረ ብርሃን'},
+  {label: 'Assosa', amLabel: 'አሶሳ'}
+];
+
+  // City mapping for English to Amharic and vice versa
+  // Update the cityMapping to include both spellings
+  const cityMapping = {
+    // English to Amharic and variations
+    'gondar': ['gondar', 'gonder', 'ጎንደር'],
+    'gonder': ['gondar', 'gonder', 'ጎንደር'],  // ADD THIS LINE
+
+    'addis ababa': ['addis ababa', 'አዲስ አበባ'],
+    'dire dawa': ['dire dawa', 'ድሬ ዳዋ'],
+    'adama': ['adama', 'አዳማ', 'nazret', 'ናዝሬት'],
+    'mekele': ['mekele', 'መቀሌ'],
+    'bahir dar': ['bahir dar', 'ባሕር ዳር'],
+    'hawassa': ['hawassa', 'ሀዋሳ'],
+    'jimma': ['jimma', 'ጅማ'],
+    'harar': ['harar', 'ሐረር'],
+    'dessie': ['dessie', 'ደሴ'],
+    'asella': ['asella', 'አሰላ'],
+    'arba minch': ['arba minch', 'አርባ ምንጭ'],
+    'jijiga': ['jijiga', 'ጅጅጋ'],
+    'shashamane': ['shashamane', 'ሻሸመኔ'],
+    'debre markos': ['debre markos', 'ደብረ ማርቆስ'],
+    'sodo': ['sodo', 'ሶዶ'],
+    'adigrat': ['adigrat', 'አዲግራት'],
+    'nekemte': ['nekemte', 'ነቀምት'],
+    'debre birhan': ['debre birhan', 'ደብረ ብርሃን'],
+    'assosa': ['assosa', 'አሶሳ'],
+
+    // Amharic to English
+    'አዲስ አበባ': 'addis ababa',
+    'ድሬ ዳዋ': 'dire dawa',
+    'አዳማ': 'adama',
+    'ናዝሬት': 'adama',
+    'መቀሌ': 'mekele',
+    'ጎንደር': 'gondar',  // This will map to 'gondar'
+    'ባሕር ዳር': 'bahir dar',
+    'ሀዋሳ': 'hawassa',
+    'ጅማ': 'jimma',
+    'ሐረር': 'harar',
+    'ደሴ': 'dessie',
+    'አሰላ': 'asella',
+    'አርባ ምንጭ': 'arba minch',
+    'ጅጅጋ': 'jijiga',
+    'ሻሸመኔ': 'shashamane',
+    'ደብረ ማርቆስ': 'debre markos',
+    'ሶዶ': 'sodo',
+    'አዲግራት': 'adigrat',
+    'ነቀምት': 'nekemte',
+    'ደብረ ብርሃን': 'debre birhan',
+    'አሶሳ': 'assosa'
+  };
 
   // Initialize form data from URL params
   useEffect(() => {
@@ -79,45 +244,166 @@ const Search = ({ openLoginModal }) => {
   const convertToLocalTime = (utcDateTime) => {
     try {
       const date = new Date(utcDateTime);
-      const ethiopianTime = new Date(date.getTime() + (3 * 60 * 60 * 1000));
-      return ethiopianTime;
+      const ethiopiaTime = new Date(date.getTime() + (3 * 60 * 60 * 1000));
+      return ethiopiaTime;
     } catch (error) {
       console.error('Error converting time:', error);
       return new Date();
     }
   };
 
-  // Format time to 12-hour format (AM/PM) - LOCAL TIME
-  const formatTime = (utcDateTime) => {
+  // Convert international time to Ethiopian time (6-hour difference)
+  const convertToEthiopianTime = (internationalHour) => {
+    let ethiopianHour = (internationalHour - 6 + 12) % 12;
+    if (ethiopianHour === 0) ethiopianHour = 12;
+    return ethiopianHour;
+  };
+
+  // Get Ethiopian time period (ጥዋት/ቀትር/ምሽት)
+  const getEthiopianAmPm = (internationalHour) => {
+    if (internationalHour >= 6 && internationalHour < 12) {
+      return 'ጥዋት';
+    } else if (internationalHour >= 12 && internationalHour < 18) {
+      return 'ቀትር';
+    } else {
+      return 'ምሽት';
+    }
+  };
+
+  // Format time based on language
+  const formatTime = (utcDateTime, lang = 'en') => {
     try {
-      const localDate = convertToLocalTime(utcDateTime);
-      return localDate.toLocaleTimeString('en-US', {
-        hour: 'numeric',
-        minute: '2-digit',
-        hour12: true
-      });
+      const date = new Date(utcDateTime);
+      const utcHour = date.getUTCHours();
+      const ethiopiaHour = (utcHour + 3) % 24;
+      const minute = date.getUTCMinutes().toString().padStart(2, '0');
+
+      if (lang === 'am') {
+        const ethiopianHour = convertToEthiopianTime(ethiopiaHour);
+        const amPm = getEthiopianAmPm(ethiopiaHour);
+        return `${ethiopianHour}:${minute} ${amPm}`;
+      } else {
+        return `${ethiopiaHour.toString().padStart(2, '0')}:${minute}`;
+      }
     } catch (error) {
       console.error('Error formatting time:', error);
       return '--:--';
     }
   };
 
-  // Format date - LOCAL TIME
-  const formatDate = (utcDateTime) => {
+  // Format Ethiopian date display
+  const formatEthiopianDateDisplay = (dateString) => {
+    try {
+      const date = new Date(dateString);
+
+      const ethiopianMonths = [
+        'መስከረም', 'ጥቅምት', 'ህዳር', 'ታህሳስ', 'ጥር', 'የካቲት',
+        'መጋቢት', 'ሚያዝያ', 'ግንቦት', 'ሰኔ', 'ሐምሌ', 'ነሐሴ', 'ጳጉሜ'
+      ];
+
+      const ethiopianDays = ['እሁድ', 'ሰኞ', 'ማክሰኞ', 'ረቡዕ', 'ሐሙስ', 'ዓርብ', 'ቅዳሜ'];
+
+      const gregorianYear = date.getFullYear();
+      const gregorianMonth = date.getMonth() + 1;
+      const gregorianDay = date.getDate();
+      const dayOfWeek = date.getDay();
+
+      const isGregorianLeapYear = (gregorianYear % 4 === 0 && gregorianYear % 100 !== 0) || (gregorianYear % 400 === 0);
+      const ethiopianNewYearDay = isGregorianLeapYear ? 12 : 11;
+
+      let ethiopianYear, ethiopianMonth, ethiopianDay;
+
+      if (gregorianMonth > 9 || (gregorianMonth === 9 && gregorianDay >= ethiopianNewYearDay)) {
+        ethiopianYear = gregorianYear - 7;
+        const daysSinceNewYear = Math.floor((new Date(gregorianYear, gregorianMonth - 1, gregorianDay) -
+          new Date(gregorianYear, 8, ethiopianNewYearDay)) / (1000 * 60 * 60 * 24));
+        ethiopianMonth = Math.floor(daysSinceNewYear / 30) + 1;
+        ethiopianDay = (daysSinceNewYear % 30) + 1;
+      } else {
+        ethiopianYear = gregorianYear - 8;
+        const prevYear = gregorianYear - 1;
+        const isPrevLeapYear = (prevYear % 4 === 0 && prevYear % 100 !== 0) || (prevYear % 400 === 0);
+        const prevNewYearDay = isPrevLeapYear ? 12 : 11;
+
+        const daysSincePrevNewYear = Math.floor((new Date(gregorianYear, gregorianMonth - 1, gregorianDay) -
+          new Date(prevYear, 8, prevNewYearDay)) / (1000 * 60 * 60 * 24));
+        ethiopianMonth = Math.floor(daysSincePrevNewYear / 30) + 1;
+        ethiopianDay = (daysSincePrevNewYear % 30) + 1;
+      }
+
+      if (ethiopianMonth > 13) {
+        ethiopianMonth = 13;
+      }
+
+      const dayName = ethiopianDays[dayOfWeek];
+      const monthName = ethiopianMonths[ethiopianMonth - 1];
+
+      return `${dayName}፣ ${monthName} ${ethiopianDay}፣ ${ethiopianYear}`;
+    } catch (error) {
+      console.error('Error formatting date:', error);
+      return dateString;
+    }
+  };
+
+  // Format date based on language
+  const formatDate = (utcDateTime, lang = 'en') => {
     try {
       const localDate = convertToLocalTime(utcDateTime);
-      return localDate.toLocaleDateString('en-US', {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric'
-      });
+
+      if (lang === 'am') {
+        const gregorianYear = localDate.getFullYear();
+        const gregorianMonth = localDate.getMonth() + 1;
+        const gregorianDay = localDate.getDate();
+
+        const isGregorianLeapYear = (gregorianYear % 4 === 0 && gregorianYear % 100 !== 0) || (gregorianYear % 400 === 0);
+        const ethiopianNewYearDay = isGregorianLeapYear ? 12 : 11;
+
+        let ethiopianYear, ethiopianMonth, ethiopianDay;
+
+        if (gregorianMonth > 9 || (gregorianMonth === 9 && gregorianDay >= ethiopianNewYearDay)) {
+          ethiopianYear = gregorianYear - 7;
+          const daysSinceNewYear = Math.floor((new Date(gregorianYear, gregorianMonth - 1, gregorianDay) -
+            new Date(gregorianYear, 8, ethiopianNewYearDay)) / (1000 * 60 * 60 * 24));
+          ethiopianMonth = Math.floor(daysSinceNewYear / 30) + 1;
+          ethiopianDay = (daysSinceNewYear % 30) + 1;
+        } else {
+          ethiopianYear = gregorianYear - 8;
+          const prevYear = gregorianYear - 1;
+          const isPrevLeapYear = (prevYear % 4 === 0 && prevYear % 100 !== 0) || (prevYear % 400 === 0);
+          const prevNewYearDay = isPrevLeapYear ? 12 : 11;
+
+          const daysSincePrevNewYear = Math.floor((new Date(gregorianYear, gregorianMonth - 1, gregorianDay) -
+            new Date(prevYear, 8, prevNewYearDay)) / (1000 * 60 * 60 * 24));
+          ethiopianMonth = Math.floor(daysSincePrevNewYear / 30) + 1;
+          ethiopianDay = (daysSincePrevNewYear % 30) + 1;
+        }
+
+        if (ethiopianMonth > 13) {
+          ethiopianMonth = 13;
+        }
+
+        const ethiopianDays = ['እሁድ', 'ሰኞ', 'ማክሰኞ', 'ረቡዕ', 'ሐሙስ', 'ዓርብ', 'ቅዳሜ'];
+        const ethiopianMonths = [
+          'መስከረም', 'ጥቅምት', 'ህዳር', 'ታህሳስ', 'ጥር', 'የካቲት',
+          'መጋቢት', 'ሚያዝያ', 'ግንቦት', 'ሰኔ', 'ሐምሌ', 'ነሐሴ', 'ጳጉሜ'
+        ];
+
+        const dayOfWeek = localDate.getDay();
+        const dayName = ethiopianDays[dayOfWeek];
+        const monthName = ethiopianMonths[ethiopianMonth - 1];
+
+        return `${dayName}, ${monthName} ${ethiopianDay}`;
+      } else {
+        const options = { weekday: 'short', month: 'short', day: 'numeric' };
+        return localDate.toLocaleDateString('en-US', options);
+      }
     } catch (error) {
       console.error('Error formatting date:', error);
       return '-- --- --';
     }
   };
 
-  // Calculate duration in hours and minutes
+  // Calculate duration
   const calculateDuration = (departureUTC, arrivalUTC) => {
     try {
       const departure = convertToLocalTime(departureUTC);
@@ -139,7 +425,7 @@ const Search = ({ openLoginModal }) => {
     }
   };
 
-  // Handle logout with proper redirect
+  // Handle logout
   const handleLogout = () => {
     if (logout) {
       logout();
@@ -156,170 +442,277 @@ const Search = ({ openLoginModal }) => {
     }));
   };
 
-  // Fetch published schedules from API
-  const fetchSchedules = async () => {
-    try {
-      setLoading(true);
-
-      // Don't fetch if search parameters are not valid
-      if (!from || !to) {
-        setBuses([]);
-        setLoading(false);
-        return;
-      }
-
-      // Build query parameters based on search
-      let apiUrl = "http://localhost:8000/api/schedules/";
-      const params = new URLSearchParams();
-      params.append('published', 'true');
-      if (from) params.append('departure', from);
-      if (to) params.append('destination', to);
-      if (date) params.append('date', date);
-
-      if (params.toString()) {
-        apiUrl += `?${params.toString()}`;
-      }
-
-      // Create AbortController for timeout
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => {
-        controller.abort();
-      }, 15000);
-
-      try {
-        const response = await fetch(apiUrl, {
-          signal: controller.signal,
-          method: 'GET',
-          headers: {
-            'Accept': 'application/json',
-            'Content-Type': 'application/json',
-          },
-          mode: 'cors',
-          credentials: 'same-origin'
-        });
-
-        clearTimeout(timeoutId);
-
-        if (!response.ok) {
-          let errorMessage = `HTTP error! status: ${response.status}`;
-          try {
-            const errorData = await response.json();
-            errorMessage = errorData.message || errorMessage;
-          } catch (jsonError) {
-            try {
-              await response.text();
-            } catch (textError) {}
-          }
-
-          if (response.status === 500) {
-            throw new Error('Server error. Please try again later.');
-          } else if (response.status === 404) {
-            throw new Error('No schedules found for this route.');
-          } else {
-            throw new Error(errorMessage);
-          }
-        }
-
-        const data = await response.json();
-
-        // Check if API returned success
-        if (!data.success) {
-          setBuses([]);
-          setHasSearched(true);
-          return;
-        }
-
-        // Check if schedules is an array
-        if (!Array.isArray(data.schedules)) {
-          setBuses([]);
-          setHasSearched(true);
-          return;
-        }
-
-        // Filter schedules that match the selected DATE
-        const filteredByDate = data.schedules.filter(schedule => {
-          if (!schedule.departure_time) return false;
-          try {
-            const scheduleDate = new Date(schedule.departure_time).toISOString().split('T')[0];
-            const searchDate = date;
-            return scheduleDate === searchDate;
-          } catch (error) {
-            return false;
-          }
-        });
-
-        // Convert backend schedule format → frontend UI format
-        const formatted = filteredByDate.map(item => {
-          // Calculate duration
-          const duration = calculateDuration(item.departure_time, item.arrival_time);
-
-          // Get price
-          const price = item.price || 1220;
-
-          // Get available seats
-          const totalSeats = parseInt(item.bus?.capacity) || 45;
-          const availableSeats = item.available_seats !== undefined
-            ? parseInt(item.available_seats)
-            : totalSeats;
-
-          // Get departure time hour for filtering (LOCAL TIME)
-          const localDeparture = convertToLocalTime(item.departure_time);
-          const departureHour = localDeparture.getHours();
-
-          const formattedBus = {
-            id: item.id,
-            scheduleId: item.id,
-            busNumber: item.bus?.plate_number || 'GB-0001',
-            busName: item.bus?.bus_type || 'Golden Bus',
-            route: {
-              from: item.route?.departure || from,
-              to: item.route?.destination || to,
-              distance: item.route?.distance_km || 442,
-            },
-            departure: {
-              time: formatTime(item.departure_time),
-              date: formatDate(item.departure_time),
-              datetime: item.departure_time,
-              hour: departureHour,
-              raw: localDeparture
-            },
-            arrival: {
-              time: formatTime(item.arrival_time),
-              date: formatDate(item.arrival_time),
-              datetime: item.arrival_time,
-              raw: convertToLocalTime(item.arrival_time)
-            },
-            duration: duration,
-            price: price,
-            availableSeats: availableSeats,
-            totalSeats: totalSeats,
-            isPublished: item.is_published || true,
-            amenities: ['AC', 'WiFi', 'TV', 'Water'],
-            publishedAt: item.published_at || new Date().toISOString()
-          };
-
-          return formattedBus;
-        });
-
-        setBuses(formatted);
-        setHasSearched(true);
-
-      } catch (fetchError) {
-        // Show empty results on error
-        setBuses([]);
-        setHasSearched(true);
-      } finally {
-        clearTimeout(timeoutId);
-      }
-
-    } catch (error) {
-      // Show empty results on error
-      setBuses([]);
-      setHasSearched(true);
-    } finally {
-      setLoading(false);
+  // Normalize city name for search (handles English and Amharic)
+  // Normalize city name for search (handles English and Amharic)
+const normalizeCityName = (cityName) => {
+  if (!cityName) return '';
+  
+  const normalized = cityName.toLowerCase().trim();
+  
+  // Check direct mapping first
+  if (cityMapping[normalized]) {
+    if (Array.isArray(cityMapping[normalized])) {
+      // Return the primary English name (first element in array)
+      return cityMapping[normalized][0];
+    } else {
+      // Direct mapping
+      return cityMapping[normalized];
     }
-  };
+  }
+  
+  // Check if it's in any of the city arrays
+  for (const [englishName, variations] of Object.entries(cityMapping)) {
+    if (Array.isArray(variations) && variations.includes(normalized)) {
+      return englishName;
+    }
+  }
+  
+  // Try partial matching for typos
+  for (const [englishName, variations] of Object.entries(cityMapping)) {
+    if (Array.isArray(variations)) {
+      for (const variation of variations) {
+        // Check if it's a close match (e.g., "gondar" vs "gonder")
+        if (variation.includes(normalized) || normalized.includes(variation)) {
+          return englishName;
+        }
+      }
+    }
+  }
+  
+  return normalized;
+};
+
+  // Fetch ALL published schedules
+  const fetchAllPublishedSchedules = async () => {
+  try {
+    console.log("🔄 Fetching ALL published schedules...");
+    // Add show_past=true to get ALL schedules including past ones
+    const response = await fetch("http://localhost:8000/api/schedules/?published=true&show_past=true", {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+
+    const data = await response.json();
+    console.log("🔍 API RESPONSE DATA:", data);
+    console.log("📊 Total schedules found:", data.schedules?.length || 0);
+    
+    if (data.schedules && data.schedules.length > 0) {
+      console.log("📍 Available routes:");
+      data.schedules.forEach((s, i) => {
+        console.log(`${i+1}. ID: ${s.id}`);
+        console.log(`   Route: ${s.route?.departure || 'N/A'} → ${s.route?.destination || 'N/A'}`);
+        console.log(`   Date: ${s.departure_time || 'N/A'}`);
+        console.log(`   Published: ${s.is_published}`);
+        console.log(`   Available seats: ${s.available_seats}`);
+        console.log(`   Price: ${s.price}`);
+        console.log(`---`);
+      });
+    } else {
+      console.log("❌ No schedules returned from API");
+    }
+
+    if (data.success && Array.isArray(data.schedules)) {
+      setAllPublishedSchedules(data.schedules);
+      console.log("✅ Stored ALL schedules for search");
+      return data.schedules;
+    } else {
+      console.log("❌ No schedules or invalid data format");
+      setAllPublishedSchedules([]);
+      return [];
+    }
+  } catch (error) {
+    console.error("❌ Error fetching all schedules:", error);
+    setAllPublishedSchedules([]);
+    return [];
+  }
+};
+
+  // Filter schedules based on search criteria
+  // Update the filterSchedules function to handle timezone differences
+const filterSchedules = (schedules, searchFrom, searchTo, searchDate) => {
+  if (!searchFrom || !searchTo) {
+    return [];
+  }
+
+  console.log(`🔍 Filtering schedules for: ${searchFrom} → ${searchTo} on ${searchDate}`);
+  console.log(`📊 Total schedules to filter: ${schedules.length}`);
+
+  // Normalize search terms
+  const normalizedFrom = normalizeCityName(searchFrom);
+  const normalizedTo = normalizeCityName(searchTo);
+
+  console.log(`🔤 Normalized search: ${normalizedFrom} → ${normalizedTo}`);
+
+  const filtered = schedules.filter(schedule => {
+    try {
+      if (!schedule.route) {
+        console.log("❌ No route data for schedule:", schedule.id);
+        return false;
+      }
+
+      const routeFrom = normalizeCityName(schedule.route.departure);
+      const routeTo = normalizeCityName(schedule.route.destination);
+
+      console.log(`📍 Route check: ${routeFrom} -> ${routeTo} | Search: ${normalizedFrom} -> ${normalizedTo} | Schedule ID: ${schedule.id}`);
+
+      // Check if cities match
+      const fromMatches = routeFrom === normalizedFrom;
+      const toMatches = routeTo === normalizedTo;
+
+      console.log(`✅ From match: ${fromMatches}, To match: ${toMatches}`);
+
+      if (!fromMatches || !toMatches) {
+        return false;
+      }
+
+      // Check date match - FIXED TIMEZONE ISSUE
+      if (searchDate) {
+        try {
+          // Parse schedule date (UTC from backend)
+          const scheduleDate = new Date(schedule.departure_time);
+          
+          // Parse search date (local user date)
+          const searchDateObj = new Date(searchDate);
+          
+          // Convert both to Ethiopian time (UTC+3) and get YYYY-MM-DD
+          const scheduleEthiopiaDate = new Date(scheduleDate.getTime() + (3 * 60 * 60 * 1000));
+          const searchEthiopiaDate = new Date(searchDateObj.getTime() + (3 * 60 * 60 * 1000));
+          
+          const scheduleDateStr = scheduleEthiopiaDate.toISOString().split('T')[0];
+          const searchDateStr = searchEthiopiaDate.toISOString().split('T')[0];
+          
+          console.log(`📅 Date check - Schedule UTC: ${schedule.departure_time}`);
+          console.log(`📅 Date check - Schedule Ethiopia: ${scheduleDateStr}`);
+          console.log(`📅 Date check - Search Ethiopia: ${searchDateStr}`);
+          
+          const dateMatches = scheduleDateStr === searchDateStr;
+          console.log(`✅ Date match: ${dateMatches}`);
+          
+          return dateMatches;
+        } catch (dateError) {
+          console.error('Error comparing dates:', dateError);
+          console.error('Schedule departure_time:', schedule.departure_time);
+          console.error('Search date:', searchDate);
+          return false;
+        }
+      }
+
+      return true;
+    } catch (error) {
+      console.error('Error filtering schedule:', error, schedule);
+      return false;
+    }
+  });
+
+  console.log(`🎯 Found ${filtered.length} matching schedules`);
+  
+  // Debug: Show what was found
+  filtered.forEach((schedule, index) => {
+    console.log(`🚌 Match ${index + 1}: ID ${schedule.id}, Route: ${schedule.route?.departure} → ${schedule.route?.destination}, Date: ${schedule.departure_time}`);
+  });
+  
+  return filtered;
+};
+
+  // Main search function
+  const searchSchedules = async () => {
+  try {
+    setLoading(true);
+    console.log(`🔍 === STARTING SEARCH ===`);
+    console.log(`🔍 Searching: ${from} → ${to} on ${date}`);
+    console.log(`🔍 Today's date (frontend): ${today}`);
+    console.log(`🔍 Search date: ${date}`);
+
+    // If we don't have all schedules yet, fetch them first
+    if (allPublishedSchedules.length === 0) {
+      console.log("🔄 No schedules in memory, fetching...");
+      await fetchAllPublishedSchedules();
+    } else {
+      console.log(`📊 Using ${allPublishedSchedules.length} schedules from memory`);
+    }
+
+    // Debug: Show all schedules we have
+    console.log(`📋 ALL SCHEDULES AVAILABLE:`);
+    allPublishedSchedules.forEach((s, i) => {
+      console.log(`${i+1}. ID: ${s.id}, Route: ${s.route?.departure} → ${s.route?.destination}, Date: ${s.departure_time}, Published: ${s.is_published}`);
+    });
+
+    // Filter the schedules based on search criteria
+    const filtered = filterSchedules(allPublishedSchedules, from, to, date);
+    console.log(`✅ Found ${filtered.length} schedules for ${from} → ${to}`);
+
+    // Convert backend schedule format → frontend UI format
+    const formatted = filtered.map(item => {
+      console.log(`🔄 Formatting schedule ${item.id}:`, {
+        departure: item.departure_time,
+        arrival: item.arrival_time,
+        route: `${item.route?.departure} → ${item.route?.destination}`
+      });
+
+      const duration = calculateDuration(item.departure_time, item.arrival_time);
+      const price = item.price || 1220;
+      const totalSeats = parseInt(item.bus?.capacity) || 45;
+      const availableSeats = item.available_seats !== undefined
+        ? parseInt(item.available_seats)
+        : totalSeats;
+
+      const localDeparture = convertToLocalTime(item.departure_time);
+      const departureHour = localDeparture.getHours();
+      const localArrival = convertToLocalTime(item.arrival_time);
+
+      return {
+        id: item.id,
+        scheduleId: item.id,
+        busNumber: item.bus?.plate_number || t('default_bus_number'),
+        busName: item.bus?.bus_type || t('default_bus_name'),
+        route: {
+          from: item.route?.departure || from,
+          to: item.route?.destination || to,
+          distance: item.route?.distance_km || 442,
+        },
+        departure: {
+          time: formatTime(item.departure_time, language),
+          date: formatDate(item.departure_time, language),
+          datetime: item.departure_time,
+          hour: departureHour,
+          raw: localDeparture
+        },
+        arrival: {
+          time: formatTime(item.arrival_time, language),
+          date: formatDate(item.arrival_time, language),
+          datetime: item.arrival_time,
+          raw: convertToLocalTime(item.arrival_time)
+        },
+        duration: duration,
+        price: price,
+        availableSeats: availableSeats,
+        totalSeats: totalSeats,
+        isPublished: item.is_published || true,
+        amenities: ['AC', 'WiFi', 'TV', 'Water'],
+        publishedAt: item.published_at || new Date().toISOString()
+      };
+    });
+
+    setBuses(formatted);
+    setHasSearched(true);
+    console.log(`🎯 Displaying ${formatted.length} buses`);
+    console.log(`🔍 === SEARCH COMPLETE ===`);
+
+  } catch (error) {
+    console.error("❌ Error searching schedules:", error);
+    setBuses([]);
+    setHasSearched(true);
+  } finally {
+    setLoading(false);
+  }
+};
 
   // Toggle bus details
   const toggleDetails = (busId) => {
@@ -329,23 +722,37 @@ const Search = ({ openLoginModal }) => {
     }));
   };
 
+  // Format date for display based on language
+  const formatDateDisplay = (dateString, lang = 'en') => {
+    if (lang === 'am') {
+      return formatEthiopianDateDisplay(dateString);
+    } else {
+      try {
+        const date = new Date(dateString);
+        const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+        return date.toLocaleDateString('en-US', options);
+      } catch (error) {
+        console.error('Error formatting English date:', error);
+        return dateString;
+      }
+    }
+  };
+
   // Handle search form submission
   const handleSearch = (e) => {
     e.preventDefault();
 
-    // Validate required fields
     if (!formData.from || !formData.to) {
-      alert('Please select both departure and arrival locations');
+      alert(t('please_select_both_cities'));
       return;
     }
 
-    // Validate date is not in the past
     const selectedDate = new Date(formData.date);
     const todayDate = new Date(today);
     todayDate.setHours(0, 0, 0, 0);
 
     if (selectedDate < todayDate) {
-      alert('Please select a date from today onwards');
+      alert(t('please_select_future_date'));
       return;
     }
 
@@ -374,11 +781,9 @@ const Search = ({ openLoginModal }) => {
   // Filter buses based on all criteria
   const filteredBuses = buses
     .filter(bus => {
-      // Filter by price range
       const priceMatch = bus.price >= filters.priceRange[0] && bus.price <= filters.priceRange[1];
-
-      // Filter by departure time
       let timeMatch = true;
+
       if (filters.departureTime !== 'any') {
         const hour = bus.departure.hour;
         switch (filters.departureTime) {
@@ -388,41 +793,44 @@ const Search = ({ openLoginModal }) => {
         }
       }
 
-      // Only show buses with available seats
       const hasSeats = bus.availableSeats > 0;
-
       return priceMatch && timeMatch && hasSeats;
     })
     .sort((a, b) => {
-      // Sort buses
       switch (filters.sortBy) {
-        case 'price_low':
-          return a.price - b.price;
-        case 'price_high':
-          return b.price - a.price;
-        case 'departure_time':
-          return new Date(a.departure.datetime) - new Date(b.departure.datetime);
+        case 'price_low': return a.price - b.price;
+        case 'price_high': return b.price - a.price;
+        case 'departure_time': return new Date(a.departure.datetime) - new Date(b.departure.datetime);
         case 'duration':
           const durA = new Date(a.arrival.datetime) - new Date(a.departure.datetime);
           const durB = new Date(b.arrival.datetime) - new Date(b.departure.datetime);
           return durA - durB;
-        default:
-          return new Date(a.departure.datetime) - new Date(b.departure.datetime);
+        default: return new Date(a.departure.datetime) - new Date(b.departure.datetime);
       }
     });
 
+  // Load all schedules on component mount
   useEffect(() => {
-    // Only fetch schedules if we have search parameters
+    fetchAllPublishedSchedules();
+
+    const timer = setTimeout(() => {
+      setInitialLoading(false);
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, []);
+
+  // Perform search when URL params change
+  useEffect(() => {
     if (from && to) {
-      fetchSchedules();
+      searchSchedules();
     } else {
       setLoading(false);
-      setBuses([]);
     }
-  }, [searchParams]);
+  }, [searchParams, language]);
 
   // Clear search button in header
-  const SearchHeader = () => {
+  const SearchHeader = ({ language }) => {
     if (!from && !to) return null;
 
     return (
@@ -431,19 +839,14 @@ const Search = ({ openLoginModal }) => {
           <div className="flex items-center space-x-2 text-golden-500">
             <MapPin className="h-5 w-5" />
             <div>
-              <span className="font-semibold">{from}</span>
+              <span className="font-semibold">{t(from.toLowerCase().replace(/ /g, '_'), from)}</span>
               <span className="mx-2">→</span>
-              <span className="font-semibold">{to}</span>
+              <span className="font-semibold">{t(to.toLowerCase().replace(/ /g, '_'), to)}</span>
             </div>
           </div>
           <div className="flex items-center space-x-2 text-gray-300">
             <Calendar className="h-4 w-4" />
-            <span>{new Date(date).toLocaleDateString('en-US', {
-              weekday: 'long',
-              year: 'numeric',
-              month: 'long',
-              day: 'numeric'
-            })}</span>
+            <span>{formatDateDisplay(date, language)}</span>
           </div>
           <div className="flex items-center space-x-2 text-gray-300">
             <Users className="h-4 w-4" />
@@ -461,85 +864,62 @@ const Search = ({ openLoginModal }) => {
     );
   };
 
-  if (loading) {
+  if (initialLoading || loading) {
     return (
-      <div className="min-h-screen bg-black flex items-center justify-center">
+      <div className="min-h-screen bg-black flex items-center justify-center fixed inset-0 z-50">
         <div className="text-center">
           <div className="animate-bounce-subtle text-golden-500 mb-4">
             <div className="w-16 h-16 border-4 border-golden-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
           </div>
           <p className="text-white text-lg">{t('loading')}</p>
-          <p className="text-gray-400 text-sm mt-2">Fetching schedules for {date}</p>
+          {loading && (
+            <p className="text-gray-400 text-sm mt-2">{t('fetching_schedules_for')} {date}</p>
+          )}
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-black py-8">
+    <div className={`min-h-screen bg-black py-8 transition-opacity duration-500 ${!initialLoading ? 'opacity-100' : 'opacity-0'}`}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Search Header */}
-        <SearchHeader />
+        <SearchHeader language={language} />
 
         {/* Search Form */}
         <div className="bg-gray-900 rounded-2xl p-6 mb-8 border border-gray-700">
           <form onSubmit={handleSearch} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              {/* Departure Location - REQUIRED */}
+              {/* Departure Location */}
               <div>
-                <label className="block text-sm font-medium text-gray-300 mb-2">
-                  {t('from')} *
-                </label>
-                <select
+                <SearchableDropdown
+                  label={t('from')}
                   name="from"
                   value={formData.from}
                   onChange={handleInputChange}
-                  required
-                  className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-golden-500"
-                >
-                  <option value="">{t('from')}</option>
-                  {commonEthiopianCities.map(city => (
-                    <option key={city} value={city}>
-                      {t(city.toLowerCase().replace(/ /g, '_'))}
-                    </option>
-                  ))}
-                </select>
-                {formData.from && (
-                  <div className="text-xs text-green-400 mt-1 flex items-center">
-                    <MapPin className="h-3 w-3 mr-1" />
-                    {t('selected')}: {t(formData.from.toLowerCase().replace(/ /g, '_'))}
-                  </div>
-                )}
+                  options={commonEthiopianCities}
+                  placeholder={t('from')}
+                  required={true}
+                  disabledOptions={formData.to ? [formData.to] : []}
+                  t={t}
+                />
               </div>
 
-              {/* Arrival Location - REQUIRED */}
+              {/* Arrival Location */}
               <div>
-                <label className="block text-sm font-medium text-gray-300 mb-2">
-                  {t('to')} *
-                </label>
-                <select
+                <SearchableDropdown
+                  label={t('to')}
                   name="to"
                   value={formData.to}
                   onChange={handleInputChange}
-                  required
-                  className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-golden-500"
-                >
-                  <option value="">{t('to')}</option>
-                  {commonEthiopianCities.map(city => (
-                    <option key={city} value={city}>
-                      {t(city.toLowerCase().replace(/ /g, '_'))}
-                    </option>
-                  ))}
-                </select>
-                {formData.to && (
-                  <div className="text-xs text-green-400 mt-1 flex items-center">
-                    <MapPin className="h-3 w-3 mr-1" />
-                    {t('selected')}: {t(formData.to.toLowerCase().replace(/ /g, '_'))}
-                  </div>
-                )}
+                  options={commonEthiopianCities}
+                  placeholder={t('to')}
+                  required={true}
+                  disabledOptions={formData.from ? [formData.from] : []}
+                  t={t}
+                />
               </div>
 
-              {/* Date Picker - Today to future only */}
+              {/* Date Picker */}
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
                   {t('travel_date')} *
@@ -556,17 +936,20 @@ const Search = ({ openLoginModal }) => {
                 {formData.date && (
                   <div className="text-xs text-blue-400 mt-1 flex items-center">
                     <Calendar className="h-3 w-3 mr-1" />
-                    {new Date(formData.date).toLocaleDateString('en-US', {
-                      weekday: 'long',
-                      year: 'numeric',
-                      month: 'long',
-                      day: 'numeric'
-                    })}
+                    {language === 'am'
+                      ? formatEthiopianDateDisplay(formData.date)
+                      : new Date(formData.date).toLocaleDateString('en-US', {
+                        weekday: 'long',
+                        year: 'numeric',
+                        month: 'long',
+                        day: 'numeric'
+                      })
+                    }
                   </div>
                 )}
               </div>
 
-              {/* Passengers - Max 6 */}
+              {/* Passengers */}
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
                   {t('passengers')} *
@@ -610,7 +993,7 @@ const Search = ({ openLoginModal }) => {
                 </button>
                 <button
                   type="submit"
-                  className="bg-golden-600 hover:bg-golden-700 text-black font-semibold py-2 px-8 rounded-lg transition-colors"
+                  className="bg-golden-600 hover:bg-golden-700 text-black font-semibold py-2 px-8 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   disabled={!formData.from || !formData.to || !formData.date}
                 >
                   {t('search_buses')}
@@ -621,7 +1004,6 @@ const Search = ({ openLoginModal }) => {
             {/* Advanced Filters */}
             {showFilters && (
               <div className="mt-4 pt-4 border-t border-gray-700 grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Price Range */}
                 <div>
                   <label className="block text-sm font-medium text-gray-300 mb-2">
                     {t('price')} {t('range')} (ETB)
@@ -644,7 +1026,6 @@ const Search = ({ openLoginModal }) => {
                   </div>
                 </div>
 
-                {/* Sort By */}
                 <div>
                   <label className="block text-sm font-medium text-gray-300 mb-2">
                     {t('sort_by')}
@@ -714,9 +1095,9 @@ const Search = ({ openLoginModal }) => {
                   <div className="space-y-2">
                     {[
                       { value: 'any', label: t('any_time') },
-                      { value: 'morning', label: `${t('morning')} (06:00 - 11:59)` },
-                      { value: 'afternoon', label: `${t('afternoon')} (12:00 - 17:59)` },
-                      { value: 'evening', label: `${t('evening')} (18:00 - 23:59)` }
+                      { value: 'morning', label: t('morning_time_range') },
+                      { value: 'afternoon', label: t('afternoon_time_range') },
+                      { value: 'evening', label: t('evening_time_range') }
                     ].map(option => (
                       <label key={option.value} className="flex items-center">
                         <input
@@ -761,7 +1142,12 @@ const Search = ({ openLoginModal }) => {
             <div className="lg:col-span-3">
               <div className="mb-4 flex justify-between items-center">
                 <p className="text-gray-300">
-                  {t('found')} {filteredBuses.length} {t('bus')}{filteredBuses.length !== 1 ? 'es' : ''} {t('from')} {t(from.toLowerCase().replace(/ /g, '_'))} {t('to')} {t(to.toLowerCase().replace(/ /g, '_'))} {t('on')} {date}
+                  {t('showing_x_buses_from_to_on', {
+                    count: filteredBuses.length,
+                    from: t(from.toLowerCase().replace(/ /g, '_')),
+                    to: t(to.toLowerCase().replace(/ /g, '_')),
+                    date: date
+                  })}
                 </p>
                 <div className="text-sm text-gray-400 flex items-center">
                   <div className="w-2 h-2 bg-green-500 rounded-full mr-2"></div>
@@ -773,14 +1159,13 @@ const Search = ({ openLoginModal }) => {
                 {filteredBuses.map((bus) => (
                   <div key={bus.scheduleId} className="bg-gray-900 rounded-2xl p-6 border border-gray-700 hover:border-golden-600 transition-colors">
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-                      {/* Bus Info */}
                       <div className="md:col-span-3 space-y-4">
                         <div className="flex items-center justify-between">
                           <div>
-                            <h3 className="text-xl font-semibold text-white">{bus.busName}</h3>
+                            <h3 className="text-xl font-semibold text-white">{t('golden_bus')}</h3>
                             <p className="text-gray-400 text-sm mt-1">{bus.busNumber}</p>
                             <p className="text-xs text-golden-400 mt-1">
-                              {bus.amenities?.join(' • ') || 'AC • WiFi • TV • Water'}
+                              {t('ac_wifi_tv_water')}
                             </p>
                           </div>
                           <div className="text-right">

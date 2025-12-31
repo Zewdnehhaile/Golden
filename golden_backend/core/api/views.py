@@ -3,6 +3,10 @@ import stripe
 import secrets
 import string
 import os
+import re
+from django.utils import timezone
+from rest_framework.response import Response
+from rest_framework import status
 from core.models import StripeTransaction
 from core.models import Merchant
 from django.conf import settings
@@ -29,9 +33,10 @@ from datetime import timedelta
 from core.models import (
     User, Schedule, Ticket, 
     Payment, RefundRequest,
-    Bus, Route,Notification
+    Bus, Route,Notification,IDVerification,FraudAttempt,
 )
-
+# At the top of views.py, add:
+from .ocr_utils import extract_text_from_image, find_fan_fin_numbers_in_text, detect_document_type, extract_personal_info, validate_ethiopian_national_id_with_ocr, extract_ethiopian_id_info
 # Initialize Stripe
 stripe.api_key = settings.STRIPE_SECRET_KEY
 
@@ -42,20 +47,24 @@ stripe.api_key = settings.STRIPE_SECRET_KEY
 def customer_register(request):
     """Customer registration"""
     try:
+        # STEP 1: Parse the incoming JSON data
         data = json.loads(request.body)
+        
+        # STEP 2: Extract all form fields including username
         email = data.get('email')
         password = data.get('password')
-        full_name = data.get('fullName', '')  # Changed from first_name/last_name
+        full_name = data.get('fullName', '')
         phone = data.get('phone', '')
+        username = data.get('username', '')  # ADDED: Get username from form
         
-        # Validation 1: Required fields
-        if not email or not password:
+        # STEP 3: Validation 1 - Check required fields
+        if not email or not password or not username:  # ADDED: Check username
             return JsonResponse({
                 'success': False,
-                'message': 'Email and password are required'
+                'message': 'Email, username and password are required'
             }, status=400)
         
-        # Validation 2: Email format
+        # STEP 4: Validation 2 - Email format
         import re
         email_regex = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
         if not re.match(email_regex, email):
@@ -64,23 +73,70 @@ def customer_register(request):
                 'message': 'Invalid email format'
             }, status=400)
         
-        # Validation 3: Full name (letters only, max 12 characters)
-        if full_name:
-            # Check if contains only letters and spaces
-            if not re.match(r'^[A-Za-z\s]+$', full_name):
-                return JsonResponse({
-                    'success': False,
-                    'message': 'Full name can only contain letters and spaces'
-                }, status=400)
+        # STEP 5: Validation 3 - Check if email already exists
+        existing_user = User.objects.filter(email=email).first()
+        
+        if existing_user:
+            print(f"🔍 DEBUG: Existing user - Email: {existing_user.email}, User Type: {existing_user.user_type}")
             
-            # Check length (max 12 characters)
-            if len(full_name) > 12:
+            if existing_user.user_type in ['staff', 'admin']:
                 return JsonResponse({
                     'success': False,
-                    'message': 'Full name cannot exceed 12 characters'
+                    'message': 'This email belongs to a staff/admin account. Staff members already have accounts.'
+                }, status=400)
+            else:
+                print(f"🔍 DEBUG: Customer account - Email already registered")
+                return JsonResponse({
+                    'success': False,
+                    'message': 'Email already registered.'
                 }, status=400)
         
-        # Validation 4: Strong password (at least 8 chars, mixed case, numbers)
+        # STEP 6: Validation 4 - Check if username already exists
+        if User.objects.filter(username=username).exists():
+            return JsonResponse({
+                'success': False,
+                'message': 'Username already taken. Please choose another.'
+            }, status=400)
+        
+        # STEP 7: Validation 5 - Username format (match frontend rules)
+        # Frontend says: 3-9 characters, letters and numbers, must start with letter
+        if len(username) < 3 or len(username) > 9:
+            return JsonResponse({
+                'success': False,
+                'message': 'Username must be between 3 and 9 characters'
+            }, status=400)
+        
+        # Check if username starts with a letter
+        if not re.match(r'^[a-zA-Z]', username):
+            return JsonResponse({
+                'success': False,
+                'message': 'Username must start with a letter'
+            }, status=400)
+        
+        # Check if username contains only letters and numbers
+        if not re.match(r'^[a-zA-Z0-9]+$', username):
+            return JsonResponse({
+                'success': False,
+                'message': 'Username can only contain letters and numbers'
+            }, status=400)
+        
+        # STEP 8: Validation 6 - Full name validation
+        if full_name:
+            # Check if contains only letters and spaces
+            if not re.match(r'^[A-Za-z\s\'\-\/ሀ-ፚ]+$', full_name):
+                return JsonResponse({
+                    'success': False,
+                    'message': 'Full name can only contain letters, spaces, apostrophes, and hyphens'
+                }, status=400)
+
+            # Check length (max 16 characters)
+            if len(full_name) > 16:
+                return JsonResponse({
+                    'success': False,
+                    'message': 'Full name cannot exceed 16 characters'
+                }, status=400)
+        
+        # STEP 9: Validation 7 - Strong password
         if len(password) < 8:
             return JsonResponse({
                 'success': False,
@@ -105,45 +161,44 @@ def customer_register(request):
                 'message': 'Password must contain at least one number'
             }, status=400)
         
-        # Check if user exists
-        if User.objects.filter(email=email).exists():
+        # STEP 10: Validation 8 - Special character (optional but matches frontend)
+        if not re.search(r'[!@#$%^&*(),.?":{}|<>]', password):
             return JsonResponse({
                 'success': False,
-                'message': 'Email already registered'
+                'message': 'Password must contain at least one special character'
             }, status=400)
         
-        # Create username from email (take part before @)
-        username = email.split('@')[0]
-        
-        # If username already exists, add random numbers
-        if User.objects.filter(username=username).exists():
-            import random
-            username = f"{username}{random.randint(100, 999)}"
-        
-        # Split full_name into first and last names
+        # STEP 11: Split full_name into first and last names
         name_parts = full_name.split(' ', 1)
         first_name = name_parts[0] if len(name_parts) > 0 else ''
         last_name = name_parts[1] if len(name_parts) > 1 else ''
         
-        # Create user
+        # STEP 12: Create user with the provided username
         user = User.objects.create_user(
-            username=username,  # Now this variable is defined
+            username=username,  # Use the username from form data
             email=email,
             password=password,
             first_name=first_name,
             last_name=last_name,
             phone=phone,
-            user_type='customer'  # Changed from is_customer=True
+            user_type='customer'
         )
         
-        # Generate OTP
+        # STEP 13: Generate OTP
+        import secrets
+        import string
+        from django.utils import timezone
+        
         otp = ''.join(secrets.choice(string.digits) for _ in range(6))
         user.otp = otp
         user.otp_created_at = timezone.now()
         user.save()
         
-        # Send OTP email
+        # STEP 14: Send OTP email
         try:
+            from django.core.mail import send_mail
+            from django.conf import settings
+            
             send_mail(
                 'GoldenBus - Verify Your Email',
                 f'Your verification code is: {otp}\nThis code will expire in 10 minutes.',
@@ -154,18 +209,22 @@ def customer_register(request):
         except Exception as e:
             print(f"Email sending failed: {e}")
         
+        # STEP 15: Return success response
         return JsonResponse({
             'success': True,
             'message': 'Registration successful. Please verify your email.',
             'user_id': user.id,
             'email': user.email,
-            'username': username
+            'username': username  # Return the actual username
         })
         
     except Exception as e:
+        import traceback
+        print(f"Registration error: {str(e)}")
+        print(traceback.format_exc())
         return JsonResponse({
             'success': False,
-            'message': str(e)
+            'message': 'An error occurred during registration. Please try again.'
         }, status=500)
 
 @csrf_exempt
@@ -194,7 +253,34 @@ def customer_login(request):
             print(f"🔍 No user with email: {email}")
             return JsonResponse({
                 'success': False,
-                'message': 'Invalid credentials or not a customer account'
+                'message': 'Email not found'
+            }, status=401)
+        user = authenticate(request, username=username, password=password)
+        print(f"🔍 USER AUTH RESULT: User={user}")
+        if user is not None:
+            login(request, user)
+            from rest_framework.authtoken.models import Token
+            token, created = Token.objects.get_or_create(user=user)
+            return JsonResponse({
+                'success': True,
+                'message': 'Login successful',
+                'token': token.key,
+                'user': {
+                    'id': user.id,
+                    'email': user.email,
+                    'first_name': user.first_name,
+                    'last_name': user.last_name,
+                    'phone': user.phone,
+                    'username': user.username,
+                    'user_type': user.user_type
+                }
+            })
+            print(f"🔍 LOGIN SUCCESSFUL: User authenticated for username '{username}'")
+        else:
+            print(f"🔍 LOGIN FAILED: Authentication failed for username '{username}'")
+            return JsonResponse({
+                'success': False,
+                'message': 'Invalid password'
             }, status=401)
         
         # Now authenticate with username (not email)
@@ -204,11 +290,11 @@ def customer_login(request):
         
         if user is not None:
             # Check if user is a customer
-            if user.user_type != 'customer':  # Use user_type, not is_customer
-                return JsonResponse({
-                    'success': False,
-                    'message': 'Not a customer account'
-                }, status=401)
+        #  if user.user_type != 'customer':  # Use user_type, not is_customer
+               # return JsonResponse({
+                  #  'success': False,
+                  #  'message': 'Not a customer account'
+               # }, status=401)
             
             login(request, user)
             
@@ -440,7 +526,6 @@ def update_name(request):
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 # ==================== SCHEDULE VIEWS ====================
-
 @csrf_exempt
 @require_http_methods(["GET"])
 def schedule_list(request):
@@ -450,8 +535,9 @@ def schedule_list(request):
         published = request.GET.get('published')
         departure = request.GET.get('departure')
         destination = request.GET.get('destination')
+        show_past = request.GET.get('show_past', 'false')  # NEW: control past schedules
         
-        print(f"🔍 API CALL: published={published}, departure={departure}, destination={destination}")
+        print(f"🔍 API CALL: published={published}, departure={departure}, destination={destination}, show_past={show_past}")
         
         # Start with all schedules
         schedules = Schedule.objects.all()
@@ -471,8 +557,10 @@ def schedule_list(request):
             schedules = schedules.filter(route__destination__icontains=destination)
             print(f"🔍 Filtered by destination '{destination}': {schedules.count()} schedules")
         
-        # Filter out past schedules (optional)
-        schedules = schedules.filter(departure_time__gte=timezone.now())
+        # Only filter out past schedules if show_past is false
+        if show_past != 'true':
+            schedules = schedules.filter(departure_time__gte=timezone.now())
+            print(f"🔍 Filtered out past schedules: {schedules.count()} remain")
         
         print(f"🔍 Final query count: {schedules.count()}")
         
@@ -524,7 +612,6 @@ def schedule_list(request):
             'message': str(e),
             'error_details': traceback.format_exc() if settings.DEBUG else None
         }, status=500)
-
 # ==================== SCHEDULE DETAIL VIEW ====================
 @csrf_exempt
 @require_http_methods(["GET"])
@@ -543,7 +630,7 @@ def schedule_detail(request, pk):
         # Get booked seats
         booked_seats = Ticket.objects.filter(
             schedule=schedule,
-            refund_status__in=['none', 'requested', 'approved']
+            is_seat_available=False 
         ).values_list('seat_number', flat=True)
         
         print(f"🔍 SCHEDULE_DETAIL: Booked seats count: {len(booked_seats)}")
@@ -601,7 +688,7 @@ def get_user_ticket_count(request, schedule_id):
         ticket_count = Ticket.objects.filter(
             customer=request.user,
             schedule=schedule,
-            refund_status__in=['none', 'requested', 'approved']  # Active tickets
+            is_seat_available=False  # Active tickets
         ).count()
         
         return Response({
@@ -657,7 +744,7 @@ def schedule_seats(request, schedule_id):
         # Get booked seats from tickets
         booked_seats = Ticket.objects.filter(
             schedule=schedule,
-            refund_status__in=['none', 'requested', 'approved']  # Only count active tickets
+            is_seat_available=False   # Only count active tickets
         ).values_list('seat_number', flat=True)
         
         # Generate seat data dynamically based on bus capacity
@@ -729,7 +816,7 @@ def create_booking(request):
             if Ticket.objects.filter(
                 schedule=schedule,
                 seat_number=seat_num,
-                refund_status__in=['none', 'requested', 'approved']  # Check for active tickets
+                is_seat_available=False  # Check for active tickets
             ).exists():
                 return Response({
                     'success': False,
@@ -816,7 +903,7 @@ def check_booking_availability(request):
             user_tickets_count = Ticket.objects.filter(
                 customer=request.user,
                 schedule=schedule,
-                refund_status__in=['none', 'requested', 'approved']
+                is_seat_available=False 
             ).count()
         
         # If seats array is provided, check availability
@@ -826,7 +913,7 @@ def check_booking_availability(request):
                 if Ticket.objects.filter(
                     schedule=schedule,
                     seat_number=seat_num,
-                    refund_status__in=['none', 'requested', 'approved']
+                    is_seat_available=False
                 ).exists():
                     unavailable_seats.append(seat_num)
             
@@ -928,7 +1015,7 @@ def create_booking_payment(request):
             if Ticket.objects.filter(
                 schedule=schedule,
                 seat_number=seat_num,
-                refund_status__in=['none', 'requested', 'approved']
+                is_seat_available=False 
             ).exists():
                 unavailable_seats.append(seat_num)
         
@@ -942,7 +1029,7 @@ def create_booking_payment(request):
         user_tickets = Ticket.objects.filter(
             customer=request.user,
             schedule=schedule,
-            refund_status__in=['none', 'requested', 'approved']
+            is_seat_available=False
         ).count()
         
         if user_tickets + len(seat_numbers) > 6:
@@ -1024,12 +1111,12 @@ def create_booking_payment(request):
             'success': False,
             'message': str(e)
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-      
+     
 @csrf_exempt
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def confirm_payment(request):
-    """Confirm payment and create tickets - FINAL WORKING VERSION"""
+    """Confirm payment and create tickets - WITH PDF ATTACHMENT"""
     try:
         data = request.data
         payment_intent_id = data.get('payment_intent_id')
@@ -1081,7 +1168,7 @@ def confirm_payment(request):
             if Ticket.objects.filter(
                 schedule=schedule,
                 seat_number=seat_num,
-                refund_status__in=['none', 'requested', 'approved']
+                is_seat_available=False
             ).exists():
                 unavailable_seats.append(seat_num)
         
@@ -1106,8 +1193,8 @@ def confirm_payment(request):
         tickets = []
         for i, seat_num in enumerate(seat_numbers):
             row = (seat_num - 1) // 4 + 1
-            letter = chr(65 + ((seat_num - 1) % 4))
-            seat_display = f"{row}{letter}"
+            letter_seat = chr(65 + ((seat_num - 1) % 4))
+            seat_display = f"{row}{letter_seat}"
             
             # Create ticket
             ticket = Ticket.objects.create(
@@ -1116,7 +1203,8 @@ def confirm_payment(request):
                 seat_number=seat_num,
                 booking_date=timezone.now(),
                 ticket_type=ticket_type,
-                refund_status='none'
+                refund_status='none',
+                is_seat_available=False
             )
             
             # Create payment for this ticket
@@ -1145,28 +1233,19 @@ def confirm_payment(request):
         schedule.available_seats = max(0, schedule.available_seats - len(seat_numbers))
         schedule.save()
         
-        # DEBUG: Check departure time before email
-        print("=" * 50)
-        print("DEBUG - TIME INVESTIGATION")
-        print("=" * 50)
-        print(f"Database departure_time: {schedule.departure_time}")
-        print(f"Database departure_time (ISO format): {schedule.departure_time.isoformat()}")
-        print(f"Database departure_time (raw): {schedule.departure_time.strftime('%Y-%m-%d %H:%M:%S')}")
-        print(f"Database timezone info: {schedule.departure_time.tzinfo}")
-        print(f"Original hour (24h): {schedule.departure_time.hour}")
-        print(f"Original hour (12h): {schedule.departure_time.strftime('%I:%M %p')}")
-        
         # Check what happens when we add 3 hours
         time_plus_3 = schedule.departure_time + timedelta(hours=3)
-        print(f"After adding 3 hours: {time_plus_3.strftime('%H:%M')}")
-        print("=" * 50)
         
-        # Send HTML email
+        # ========== SEND EMAIL WITH PDF ATTACHMENT ==========
         try:
             from django.template.loader import render_to_string
+            from django.core.mail import EmailMultiAlternatives
             
             # Get total amount from metadata (actual paid amount)
             total_amount = metadata.get('total_amount', str(float(schedule.price) * len(seat_numbers)))
+            
+            # Prepare seats list for template
+            seats_list = [t['seat_display'] for t in tickets]
             
             # Prepare context for HTML template
             context = {
@@ -1174,26 +1253,143 @@ def confirm_payment(request):
                 'booking_id': f'GB{tickets[0]["ticket_id"]:06d}',  
                 'route': f'{schedule.route.departure} → {schedule.route.destination}',
                 'travel_date': schedule.departure_time.strftime("%Y-%m-%d"),
-                'departure_time': f"{time_plus_3.strftime('%H:%M')} (Ethiopia Time)",  # Use the calculated time
+                'departure_time': f"{time_plus_3.strftime('%H:%M')}",
                 'bus_number': schedule.bus.plate_number,
                 'bus_type': schedule.bus.bus_type,
-                'seats': ", ".join([t['seat_display'] for t in tickets]),
+                'seats': ", ".join(seats_list),
+                'seats_list': seats_list,
                 'total_amount_etb': total_amount,
                 'support_email': settings.DEFAULT_FROM_EMAIL
             }
             
             # Render HTML email
             html_message = render_to_string('email/booking_confirmation.html', context)
-            plain_message = f"Booking {booking_ref} confirmed!\n\nRoute: {context['route']}\nDate: {context['travel_date']}\nTime: {context['departure_time']}\nSeats: {context['seats']}\nTotal: {total_amount} ETB"
+            plain_message = f"""Golden Bus - Booking Confirmed
+
+Booking ID: {context['booking_id']}
+Route: {context['route']}
+Date: {context['travel_date']}
+Time: {context['departure_time']}
+Bus: {context['bus_number']} ({context['bus_type']})
+Seats: {context['seats']}
+Total: {context['total_amount_etb']} ETB
+
+Please find your ticket PDF attached.
+
+Thank you for choosing Golden Bus!
+"""
             
-            send_mail(
-                subject='GoldenBus - Booking Confirmed',
-                message=plain_message,
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[passenger_email or request.user.email],
-                html_message=html_message,  # This sends HTML email
-                fail_silently=True,
+            # ========== CREATE PDF ==========
+            pdf_buffer = BytesIO()
+            
+            # Import letter from reportlab
+            from reportlab.lib.pagesizes import letter as letter_size
+            
+            p = canvas.Canvas(pdf_buffer, pagesize=letter_size)
+            width, height = letter_size
+            
+            # Golden Bus Header
+            p.setFillColorRGB(212/255, 175/255, 55/255)  # Gold color
+            p.rect(0, height-80, width, 80, fill=1, stroke=0)
+            
+            p.setFillColorRGB(1, 1, 1)  # White text
+            p.setFont("Helvetica-Bold", 28)
+            p.drawString(100, height-55, "GOLDEN BUS")
+            p.setFont("Helvetica", 12)
+            p.drawString(100, height-75, "Luxury Travel & Premium Experience")
+            
+            # Booking Details
+            p.setFillColorRGB(0, 0, 0)  # Black text
+            p.setFont("Helvetica-Bold", 18)
+            p.drawString(100, height-120, "E-TICKET & BOOKING CONFIRMATION")
+            
+            p.setFont("Helvetica-Bold", 12)
+            p.drawString(100, height-150, f"Booking ID: {context['booking_id']}")
+            p.drawString(100, height-170, f"Passenger: {context['user_name']}")
+            p.drawString(100, height-190, f"Route: {context['route']}")
+            p.drawString(100, height-210, f"Date: {context['travel_date']}")
+            p.drawString(100, height-230, f"Time: {context['departure_time']}")
+            p.drawString(100, height-250, f"Bus: {context['bus_number']} ({context['bus_type']})")
+            
+            # Seats - FIXED: Clear seat display with proper layout
+            p.setFont("Helvetica-Bold", 12)
+            p.drawString(100, height-280, "Seats:")
+            
+            y = height-300
+            x_position = 100
+            
+            for i, seat in enumerate(seats_list):
+                # Draw gold rectangle background
+                p.setFillColorRGB(212/255, 175/255, 55/255)  # Gold color
+                p.roundRect(x_position, y, 35, 30, 8, fill=1, stroke=0)
+                
+                # Draw seat number in white (centered)
+                p.setFillColorRGB(1, 1, 1)  # White text
+                p.setFont("Helvetica-Bold", 14)
+                
+                # Center the text in the rectangle
+                text_width = p.stringWidth(seat, "Helvetica-Bold", 14)
+                text_x = x_position + (35 - text_width) / 2
+                text_y = y + 9  # Vertically center
+                
+                p.drawString(text_x, text_y, seat)
+                
+                # Move to next position (horizontal layout)
+                x_position += 45  # Space between seat badges
+                
+                # If we're at the 4th seat or end of line, move to next row
+                if (i + 1) % 4 == 0 or i == len(seats_list) - 1:
+                    y -= 45  # Move down for next row
+                    x_position = 100  # Reset to left
+            
+            # Move y down a bit more after seats
+            y -= 20
+            
+            # Total Amount
+            p.setFillColorRGB(0, 0, 0)
+            p.setFont("Helvetica-Bold", 16)
+            p.drawString(100, y-40, f"Total Amount: {context['total_amount_etb']} ETB")
+            
+            # Footer
+            p.setFont("Helvetica", 10)
+            footer_y = 120
+            p.drawString(100, footer_y, "Important Instructions:")
+            p.drawString(100, footer_y-15, "• Arrive 45 minutes before departure")
+            p.drawString(100, footer_y-30, "• Bring valid ID and this ticket")
+            p.drawString(100, footer_y-45, "• Check-in opens 1 hour before departure")
+            p.drawString(100, footer_y-60, f"Support: {context['support_email']}")
+            
+            p.showPage()
+            p.save()
+            pdf_buffer.seek(0)
+            
+            # ========== SEND EMAIL WITH ATTACHMENT ==========
+            subject = 'Golden Bus - Booking Confirmed & E-Ticket Attached'
+            from_email = settings.DEFAULT_FROM_EMAIL
+            to_email = [passenger_email or request.user.email]
+            
+            # Create email with HTML alternative
+            email = EmailMultiAlternatives(
+                subject=subject,
+                body=plain_message,  # Plain text version
+                from_email=from_email,
+                to=to_email
             )
+            
+            # Attach HTML version
+            email.attach_alternative(html_message, "text/html")
+            
+            # Attach PDF
+            email.attach(
+                filename=f"GoldenBus_Ticket_{context['booking_id']}.pdf",
+                content=pdf_buffer.getvalue(),
+                mimetype='application/pdf'
+            )
+            
+            # Send email
+            email.send(fail_silently=False)
+            print(f"✅ Email with PDF sent to {to_email[0]}")
+            
         except Exception as email_error:
             print(f"💰 Email error: {email_error}")
         
@@ -1208,7 +1404,7 @@ def confirm_payment(request):
                 'route': f'{schedule.route.departure} → {schedule.route.destination}',
                 'departure_time': schedule.departure_time.strftime("%Y-%m-%d %H:%M"),
                 'seats': [t['seat_display'] for t in tickets],
-                'total_amount': float(total_paid_amount)  # Use actual paid amount
+                'total_amount': float(total_paid_amount)
             }
         })
         
@@ -1334,7 +1530,7 @@ def get_user_bookings(request):
         tickets = Ticket.objects.filter(
             customer=request.user,
             booking_date__gte=last_24_hours,
-            refund_status__in=['none', 'requested', 'approved']
+            is_seat_available=False
         ).select_related('schedule', 'schedule__route', 'schedule__bus').order_by('-booking_date')
         print(f"📋 get_user_bookings: Found {tickets.count()} tickets")
         
@@ -1568,36 +1764,37 @@ def get_refund_options(request, ticket_id):
             'message': str(e)
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
-# ==================== REFUND REQUEST VIEW ====================
+
 @csrf_exempt
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def request_refund(request):
-    """Submit a refund request - WITH MULTIPLE FILE UPLOADS"""
+    """Submit a refund request - COMPLETE WORKING VERSION"""
     try:
-        print(f"💰 REFUND REQUEST: Content-Type: {request.content_type}")
+        print(f"🔍 [REFUND] Starting refund request for user: {request.user.email}")
         
         # Handle both JSON and FormData
         if 'multipart/form-data' in request.content_type or 'form-data' in request.content_type:
             data = request.POST
             files = request.FILES
-            print(f"💰 FormData mode - Files: {list(files.keys())}")
+            print(f"🔍 [REFUND] FormData mode - Files: {list(files.keys())}")
         else:
-            # Handle JSON (for backward compatibility)
+            # Handle JSON
             try:
-                import json
                 data = json.loads(request.body)
                 files = {}
+                print(f"🔍 [REFUND] JSON mode")
             except:
-                data = {}
-                files = {}
-            print(f"💰 JSON mode")
+                return Response({
+                    'success': False,
+                    'message': 'Invalid JSON data'
+                }, status=status.HTTP_400_BAD_REQUEST)
         
         ticket_id = data.get('ticket_id')
         reason = data.get('reason', 'change_of_plans')
         notes = data.get('notes', '')
         
-        print(f"💰 User {request.user.id}, Ticket {ticket_id}, Reason {reason}")
+        print(f"🔍 [REFUND] Ticket ID: {ticket_id}, Reason: {reason}")
         
         # 1. Validate required fields
         if not ticket_id:
@@ -1606,17 +1803,25 @@ def request_refund(request):
                 'message': 'Ticket ID is required'
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # 2. Get ticket and validate ownership
-        ticket = get_object_or_404(Ticket, pk=ticket_id)
-        schedule = ticket.schedule
+        # 2. Get ticket
+        try:
+            ticket = Ticket.objects.get(pk=ticket_id)
+            schedule = ticket.schedule
+            print(f"🔍 [REFUND] Found ticket {ticket.id} for schedule {schedule.id}")
+        except Ticket.DoesNotExist:
+            return Response({
+                'success': False,
+                'message': 'Ticket not found'
+            }, status=status.HTTP_404_NOT_FOUND)
         
+        # 3. Check ownership
         if ticket.customer != request.user:
             return Response({
                 'success': False,
                 'message': 'You do not have permission to request refund for this ticket'
             }, status=status.HTTP_403_FORBIDDEN)
         
-        # 3. Check if ticket is eligible for refund
+        # 4. Check eligibility
         if schedule.departure_time <= timezone.now():
             return Response({
                 'success': False,
@@ -1625,59 +1830,63 @@ def request_refund(request):
         
         if ticket.ticket_type == 'non_refundable':
             return Response({
-                'success': False, 
+                'success': False,
                 'message': 'Non-refundable tickets cannot be refunded'
             }, status=status.HTTP_400_BAD_REQUEST)
         
+        # 5. Check ticket refund_status
         if ticket.refund_status in ['processed', 'approved']:
+            # Make sure seat is available if processed
+            if ticket.refund_status == 'processed':
+                ticket.is_seat_available = True
+                ticket.save()
             return Response({
                 'success': False,
                 'message': 'Refund already processed for this ticket'
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # 4. Check if refund already requested
-        if RefundRequest.objects.filter(ticket=ticket).exists():
-            existing_refund = RefundRequest.objects.filter(ticket=ticket).first()
+        # 6. Check if active refund request exists
+        existing_refunds = RefundRequest.objects.filter(ticket=ticket)
+        active_refund = existing_refunds.filter(status__in=['pending', 'approved']).first()
+        
+        if active_refund:
             return Response({
                 'success': False,
-                'message': f'A refund request is already {existing_refund.status} for this ticket'
+                'message': f'A refund request is already {active_refund.status} for this ticket'
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # 5. MEDICAL SPECIFIC VALIDATION
+        # 7. MEDICAL DOCUMENT VALIDATION
         if reason == 'medical':
-            # Get files from FormData
             medical_certificate = files.get('medical_certificate')
             id_proof_front = files.get('id_proof_front')
             id_proof_back = files.get('id_proof_back')
             id_proof_type = data.get('id_proof_type')
             
-            print(f"💰 Medical files - Certificate: {medical_certificate}, ID Front: {id_proof_front}, ID Back: {id_proof_back}, Type: {id_proof_type}")
-            
             # Validate medical certificate
             if not medical_certificate:
                 return Response({
                     'success': False,
-                    'message': 'Medical certificate is required from doctor/hospital'
+                    'message': 'Medical certificate is required'
                 }, status=status.HTTP_400_BAD_REQUEST)
             
             # Validate ID proof
             if not id_proof_type:
                 return Response({
                     'success': False,
-                    'message': 'Please select ID type (National ID, Passport, or Driver\'s License)'
+                    'message': 'Please select ID type'
                 }, status=status.HTTP_400_BAD_REQUEST)
             
             if not id_proof_front:
                 return Response({
                     'success': False,
-                    'message': f'{id_proof_type.replace("_", " ").title()} document is required'
+                    'message': f'{id_proof_type.replace("_", " ").title()} is required'
                 }, status=status.HTTP_400_BAD_REQUEST)
             
             # National ID requires both sides
             if id_proof_type == 'national_id' and not id_proof_back:
                 return Response({
                     'success': False,
-                    'message': 'National ID requires both front and back sides'
+                    'message': 'National ID requires both front and back'
                 }, status=status.HTTP_400_BAD_REQUEST)
             
             # Validate file types
@@ -1691,62 +1900,56 @@ def request_refund(request):
                     if file_ext not in allowed_extensions:
                         return Response({
                             'success': False,
-                            'message': f'{file_name} file type not allowed. Allowed: {", ".join(allowed_extensions)}'
+                            'message': f'{file_name} file type not allowed'
                         }, status=status.HTTP_400_BAD_REQUEST)
                     
-                    # Validate file size (max 5MB)
                     if file_obj.size > 5 * 1024 * 1024:
                         return Response({
                             'success': False,
-                            'message': f'{file_name} too large. Maximum size is 5MB'
+                            'message': f'{file_name} too large (max 5MB)'
                         }, status=status.HTTP_400_BAD_REQUEST)
-            
-            print(f"💰 Medical proof validated successfully")
         
-        # 6. Calculate refund amount
+        # 8. Calculate refund amount
         try:
             payment = Payment.objects.filter(ticket=ticket).first()
             if payment:
                 ticket_price = float(payment.amount)
-                print(f"💰 Using actual paid amount: {ticket_price} ETB")
+                print(f"🔍 [REFUND] Using paid amount: {ticket_price} ETB")
             else:
                 ticket_price = float(schedule.price)
-                print(f"💰 Using schedule price: {ticket_price} ETB (no payment found)")
+                print(f"🔍 [REFUND] Using schedule price: {ticket_price} ETB")
         except:
             ticket_price = float(schedule.price)
-            print(f"💰 Error getting payment, using schedule price: {ticket_price} ETB")
         
         # Calculate time until departure
-        time_until_departure = schedule.departure_time - timezone.now()
-        hours_until_departure = time_until_departure.total_seconds() / 3600
-        print(f"💰 Time until departure: {hours_until_departure:.1f} hours")
+        hours_until_departure = (schedule.departure_time - timezone.now()).total_seconds() / 3600
         
         # Apply refund rules
         if reason == 'medical':
             refund_percentage = 90
-            status_val = 'pending'  # Medical needs staff review
+            status_val = 'pending'
             final_status = 'pending'
-            print(f"💰 Medical refund: 90% (pending staff review)")
+            print(f"🔍 [REFUND] Medical refund: 90% (needs review)")
             
         elif reason == 'company_cancelled':
             refund_percentage = 100
             status_val = 'approved'
             final_status = 'processed'
-            print(f"💰 Company cancelled: 100% (auto-approved & auto-processed)")
+            print(f"🔍 [REFUND] Company cancelled: 100%")
             
         elif schedule.is_holiday_period:
             refund_percentage = 100
             status_val = 'approved'
             final_status = 'processed'
-            print(f"💰 Holiday period: 100% (auto-approved & auto-processed)")
+            print(f"🔍 [REFUND] Holiday period: 100%")
             
         elif reason in ['change_of_plans', 'schedule_conflict', 'other']:
             if hours_until_departure > 6:
-                refund_percentage = 80
-                print(f"💰 >6 hours until departure: 80% refund")
+                refund_percentage = 70
+                print(f"🔍 [REFUND] Change of plans (>6h): 70%")
             else:
                 refund_percentage = 50
-                print(f"💰 <6 hours until departure: 50% refund")
+                print(f"🔍 [REFUND] Change of plans (<6h): 50%")
             status_val = 'approved'
             final_status = 'processed'
             
@@ -1755,9 +1958,11 @@ def request_refund(request):
             status_val = 'pending'
             final_status = 'pending'
         
-        refund_amount = ticket_price * (refund_percentage / 100)
+        refund_amount = round(ticket_price * (refund_percentage / 100), 2)
         
-        # 7. Create refund request
+        print(f"🔍 [REFUND] Calculated refund: {refund_amount} ETB ({refund_percentage}%)")
+        
+        # 9. Create refund request
         refund_request = RefundRequest.objects.create(
             ticket=ticket,
             user=request.user,
@@ -1768,36 +1973,29 @@ def request_refund(request):
             approved_amount=refund_amount,
             created_at=timezone.now(),
             refund_percentage=refund_percentage,
-            is_holiday_refund=schedule.is_holiday_period,
             hours_until_departure=hours_until_departure,
             id_proof_type=data.get('id_proof_type') if reason == 'medical' else None,
         )
         
-        # 8. Save medical proof files
+        # 10. Save medical files
         if reason == 'medical':
             import uuid
             
-            # Save medical certificate
             if medical_certificate:
                 filename = f"medical_cert_{uuid.uuid4().hex[:8]}_{medical_certificate.name}"
                 refund_request.medical_certificate.save(filename, medical_certificate)
-                print(f"💰 Medical certificate saved: {filename}")
             
-            # Save ID proof front
             if id_proof_front:
                 filename = f"id_front_{uuid.uuid4().hex[:8]}_{id_proof_front.name}"
                 refund_request.id_proof_front.save(filename, id_proof_front)
-                print(f"💰 ID front saved: {filename}")
             
-            # Save ID proof back (if National ID)
             if id_proof_back and id_proof_type == 'national_id':
                 filename = f"id_back_{uuid.uuid4().hex[:8]}_{id_proof_back.name}"
                 refund_request.id_proof_back.save(filename, id_proof_back)
-                print(f"💰 ID back saved: {filename}")
             
             refund_request.save()
         
-        # 9. AUTO-PROCESS approved refunds
+        # 11. AUTO-PROCESS approved refunds
         stripe_refund_id = None
         if final_status == 'processed':
             try:
@@ -1805,6 +2003,8 @@ def request_refund(request):
                 if payment and payment.stripe_transaction:
                     payment_intent_id = payment.stripe_transaction.stripe_payment_intent_id
                     amount_cents = int(refund_amount * 100)
+                    
+                    print(f"🔍 [REFUND] Creating Stripe refund for {amount_cents} cents")
                     
                     stripe_refund = stripe.Refund.create(
                         payment_intent=payment_intent_id,
@@ -1814,7 +2014,6 @@ def request_refund(request):
                             'refund_request_id': str(refund_request.id),
                             'ticket_id': str(ticket.id),
                             'reason': reason,
-                            'auto_processed': 'true'
                         }
                     )
                     stripe_refund_id = stripe_refund.id
@@ -1824,128 +2023,156 @@ def request_refund(request):
                     refund_request.processed_at = timezone.now()
                     refund_request.save()
                     
-                    print(f"💰 AUTO-PROCESSED: Stripe refund created: {stripe_refund_id}")
-                else:
-                    print(f"💰 Warning: Could not auto-process, missing payment data")
-                    final_status = 'approved'
-                    
-            except Exception as stripe_error:
-                print(f"💰 Stripe auto-process error: {stripe_error}")
+                    print(f"✅ Stripe refund created: {stripe_refund_id}")
+            except stripe.error.StripeError as e:
+                print(f"⚠️ Stripe error: {e}")
+                final_status = 'approved'
+            except Exception as e:
+                print(f"⚠️ Auto-process error: {e}")
                 final_status = 'approved'
         
-        # 10. Update ticket
-        ticket.refund_status = final_status
-        ticket.refund_requested_at = timezone.now()
-        ticket.save()
+        # 12. Update ticket
+        if final_status == 'processed':
+            ticket.refund_status = 'processed'
+            ticket.refund_processed_at = timezone.now()
+            ticket.is_seat_available = True
+            ticket.save()
+            print(f"✅ Ticket marked as processed")
+        else:
+            ticket.refund_status = final_status
+            ticket.refund_requested_at = timezone.now()
+            ticket.save()
+            print(f"✅ Ticket status updated to: {final_status}")
         
-        # 11. Create notifications
-        staff_users = User.objects.filter(user_type='staff')
-        
-        for staff_user in staff_users:
-            if final_status == 'pending':
-                title = 'Medical Refund Needs Review'
-                message = f'Medical refund with documents uploaded for Ticket #{ticket_id}.'
-                notification_type = 'refund_request'
-            elif final_status == 'processed':
-                title = 'Refund Auto-Processed'
-                message = f'Ticket #{ticket_id} refund auto-processed. Amount: {refund_amount} ETB.'
-                notification_type = 'refund_processed'
-            else:
-                title = 'Refund Approved'
-                message = f'Ticket #{ticket_id} refund approved. Amount: {refund_amount} ETB.'
-                notification_type = 'refund_approved'
-            
-            Notification.objects.create(
-                user=staff_user,
-                notification_type=notification_type,
-                title=title,
-                message=message,
-                related_refund=refund_request,
-                is_read=False
-            )
-        
-        print(f"💰 Refund request created: ID {refund_request.id}, Final Status: {final_status}, Amount: {refund_amount} ETB ({refund_percentage}%)")
-        
-        # 12. Send email
+        # 13. SEND EMAIL TO CUSTOMER
         try:
             from django.template.loader import render_to_string
             
+            # Prepare email context
+            context = {
+                'customer_name': f"{request.user.first_name} {request.user.last_name}".strip() or request.user.username,
+                'customer_email': request.user.email,
+                'ticket_id': ticket.id,
+                'seat_number': ticket.seat_number,
+                'route': f"{schedule.route.departure} → {schedule.route.destination}",
+                'departure_time': schedule.departure_time.strftime("%Y-%m-%d %H:%M"),
+                'refund_amount': refund_amount,
+                'refund_percentage': refund_percentage,
+                'status': final_status,
+                'reason': reason.replace('_', ' ').title(),
+                'refund_request_id': refund_request.id,
+                'date': timezone.now().strftime("%B %d, %Y"),
+                'support_email': settings.DEFAULT_FROM_EMAIL,
+            }
+            
+            # Choose template based on status
             if final_status == 'pending':
                 email_subject = 'GoldenBus - Medical Refund Under Review'
                 email_template = 'email/refund_pending.html'
-                email_context = {
-                    'customer_name': f"{request.user.first_name} {request.user.last_name}".strip() or request.user.username,
-                    'ticket_id': ticket.id,
-                    'refund_amount': refund_amount,
-                    'refund_percentage': refund_percentage,
-                    'documents_uploaded': True,
-                }
-                plain_message = f"Your medical refund request for Ticket #{ticket.id} is under review.\nDocuments uploaded: Medical Certificate + {id_proof_type.replace('_', ' ').title()}\nAmount: {refund_amount} ETB ({refund_percentage}%)\nWe'll notify you once reviewed."
-            
+                plain_message = f"""Your medical refund request for Ticket #{ticket.id} is under review.
+
+Details:
+- Ticket: #{ticket.id}, Seat {ticket.seat_number}
+- Route: {schedule.route.departure} → {schedule.route.destination}
+- Requested Refund: {refund_amount} ETB ({refund_percentage}%)
+- Status: Under Review (requires document verification)
+
+We will review your medical documents and notify you within 24 hours.
+
+Thank you,
+GoldenBus Team"""
+                
             elif final_status == 'processed':
                 email_subject = 'GoldenBus - Refund Processed Successfully'
                 email_template = 'email/refund_processed.html'
-                reason_display = 'Company Cancellation' if reason == 'company_cancelled' else 'Holiday Period' if schedule.is_holiday_period else reason.replace('_', ' ').title()
+                plain_message = f"""✅ Your refund has been processed successfully!
+
+Details:
+- Ticket: #{ticket.id}, Seat {ticket.seat_number}
+- Route: {schedule.route.departure} → {schedule.route.destination}
+- Refund Amount: {refund_amount} ETB ({refund_percentage}%)
+- Refund ID: {stripe_refund_id or 'Auto-processed'}
+- Processed Date: {timezone.now().strftime("%B %d, %Y")}
+
+The refund will appear in your original payment method within 5-10 business days.
+
+Thank you for choosing GoldenBus!"""
                 
-                email_context = {
-                    'customer_name': f"{request.user.first_name} {request.user.last_name}".strip() or request.user.username,
-                    'ticket_id': ticket.id,
-                    'refund_amount': refund_amount,
-                    'refund_percentage': refund_percentage,
-                    'reason': reason_display,
-                    'stripe_refund_id': stripe_refund_id or 'Auto-processed',
-                    'processed_date': timezone.now().strftime("%B %d, %Y"),
-                }
-                plain_message = f"Your refund has been processed successfully!\nAmount: {refund_amount} ETB ({refund_percentage}%)\nRefund ID: {stripe_refund_id or 'Auto-processed'}\nMoney will appear in 5-10 business days."
-            
-            else:
-                email_subject = 'GoldenBus - Refund Approved'
+            else:  # approved but not processed
+                email_subject = 'GoldenBus - Refund Request Approved'
                 email_template = 'email/refund_approved.html'
-                email_context = {
-                    'customer_name': f"{request.user.first_name} {request.user.last_name}".strip() or request.user.username,
-                    'ticket_id': ticket.id,
-                    'refund_amount': refund_amount,
-                    'refund_percentage': refund_percentage,
-                }
-                plain_message = f"Your refund request for Ticket #{ticket.id} has been approved!\nAmount: {refund_amount} ETB ({refund_percentage}%)\nWill be processed shortly."
+                plain_message = f"""✅ Your refund request has been approved!
+
+Details:
+- Ticket: #{ticket.id}, Seat {ticket.seat_number}
+- Route: {schedule.route.departure} → {schedule.route.destination}
+- Approved Refund: {refund_amount} ETB ({refund_percentage}%)
+- Status: Approved - Will be processed shortly
+
+We will process your refund within 24 hours and notify you once completed.
+
+Thank you,
+GoldenBus Team"""
             
-            html_message = render_to_string(email_template, email_context)
+            # Render HTML template
+            html_message = render_to_string(email_template, context)
             
+            # Send email
             send_mail(
                 subject=email_subject,
                 message=plain_message,
                 from_email=settings.DEFAULT_FROM_EMAIL,
                 recipient_list=[request.user.email],
                 html_message=html_message,
-                fail_silently=True,
+                fail_silently=False,
             )
-            print(f"💰 Email sent to customer: {request.user.email}")
+            
+            print(f"📧 Email sent to {request.user.email}")
+            
         except Exception as e:
-            print(f"💰 Email error: {e}")
+            print(f"⚠️ Email error: {e}")
         
+        # 14. Create staff notification for medical refunds
+        if final_status == 'pending':
+            try:
+                staff_users = User.objects.filter(user_type='staff')
+                for staff_user in staff_users:
+                    Notification.objects.create(
+                        user=staff_user,
+                        notification_type='refund_request',
+                        title='Medical Refund Needs Review',
+                        message=f'Medical refund with documents uploaded for Ticket #{ticket.id}.',
+                        related_refund=refund_request,
+                        is_read=False
+                    )
+                print(f"📢 Notifications created for staff")
+            except Exception as e:
+                print(f"⚠️ Notification error: {e}")
+        
+        # 15. Return success response
         return Response({
             'success': True,
-            'message': f'Refund request submitted and {final_status}',
+            'message': f'✅ Refund request submitted successfully!',
             'refund_request_id': refund_request.id,
             'status': final_status,
             'refund_amount': refund_amount,
             'refund_percentage': refund_percentage,
-            'hours_until_departure': hours_until_departure,
             'ticket_id': ticket.id,
             'seat': ticket.seat_number,
+            'email_sent': True,
             'stripe_refund_id': stripe_refund_id,
-            'medical_documents': True if reason == 'medical' else False,
-            'id_proof_type': data.get('id_proof_type') if reason == 'medical' else None,
         }, status=status.HTTP_201_CREATED)
         
     except Exception as e:
-        print(f"💰 REFUND REQUEST ERROR: {str(e)}")
+        print(f"❌❌❌ REFUND ERROR: {str(e)}")
         import traceback
         traceback.print_exc()
+        
         return Response({
             'success': False,
-            'message': str(e)
+            'message': f'Error submitting refund: {str(e)[:100]}'
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+       
 # ==================== CANCEL BOOKING VIEW ====================
 @csrf_exempt
 @api_view(['POST'])
@@ -1976,7 +2203,7 @@ def download_booking_pdf(request, schedule_id):
         tickets = Ticket.objects.filter(
             customer=request.user,
             schedule_id=schedule_id,
-            refund_status__in=['none', 'requested', 'approved']
+            is_seat_available=False
         ).select_related('schedule', 'schedule__route', 'schedule__bus')
         
         if not tickets.exists():
@@ -2148,3 +2375,1207 @@ def set_language_api(request):
     except Exception as e:
         print(f"🔤 LANGUAGE CHANGE ERROR: {e}")
         return JsonResponse({'success': False, 'error': str(e)})
+# ==================== END OF FILE ====================
+@api_view(['GET'])
+def popular_routes(request):
+    """
+    Get popular routes with actual staff-set prices from published schedules
+    """
+    try:
+        # Get published schedules to see actual staff-set prices
+        published_schedules = Schedule.objects.filter(
+            is_published=True,
+            departure_time__gte=timezone.now()  # Only future schedules
+        ).select_related('route', 'bus').order_by('-published_at')[:6]
+        
+        routes_data = []
+        processed_routes = set()  # To avoid duplicates
+        
+        for schedule in published_schedules:
+            route_key = f"{schedule.route.departure}-{schedule.route.destination}"
+            
+            if route_key not in processed_routes and len(routes_data) < 3:
+                processed_routes.add(route_key)
+                
+                # Convert seat number to display format for availability check
+                booked_seats = Ticket.objects.filter(
+                    schedule=schedule,
+                    is_seat_available=False
+                ).count()
+                
+                routes_data.append({
+                    'from': schedule.route.departure,
+                    'to': schedule.route.destination,
+                    'distance_km': schedule.route.distance_km if hasattr(schedule.route, 'distance_km') else None,
+                    'price': float(schedule.price) if schedule.price else None,  # Staff-set price in ETB
+                    'departure_time': schedule.departure_time.isoformat() if schedule.departure_time else None,
+                    'bus_name': schedule.bus.bus_type if schedule.bus else 'Golden Bus',
+                    'has_schedule': True,  # Flag to show price is available
+                    'available_seats': schedule.available_seats - booked_seats if schedule.available_seats else 0,
+                    'duration': str(schedule.arrival_time - schedule.departure_time).split('.')[0] if schedule.arrival_time and schedule.departure_time else None,
+                    'schedule_id': schedule.id
+                })
+        
+        # If no published schedules or less than 3, add featured routes
+        if len(routes_data) < 3:
+            # Add featured routes as fallback
+            featured_routes = [
+                {
+                    'from': 'Addis Ababa',
+                    'to': 'Bahir Dar',
+                    'distance_km': 485,
+                    'price': None,  # No price set by staff yet
+                    'has_schedule': False,
+                    'duration': '11h 18m'
+                },
+                {
+                    'from': 'Addis Ababa',
+                    'to': 'Dire Dawa',
+                    'distance_km': 452,
+                    'price': None,
+                    'has_schedule': False,
+                    'duration': '9h 10m'
+                },
+                {
+                    'from': 'Bahir Dar',
+                    'to': 'Gondar',
+                    'distance_km': 168,
+                    'price': None,
+                    'has_schedule': False,
+                    'duration': '3h 45m'
+                }
+            ]
+            
+            # Only add featured routes that aren't already in routes_data
+            existing_routes = set(f"{r['from']}-{r['to']}" for r in routes_data)
+            
+            for route in featured_routes:
+                route_key = f"{route['from']}-{route['to']}"
+                if route_key not in existing_routes and len(routes_data) < 3:
+                    routes_data.append(route)
+        
+        print(f"🔍 POPULAR ROUTES API: Returning {len(routes_data)} routes")
+        for route in routes_data:
+            print(f"  - {route['from']} → {route['to']}: Price={route['price']}, Has Schedule={route['has_schedule']}")
+        
+        return Response({
+            'success': True,
+            'routes': routes_data
+        })
+        
+    except Exception as e:
+        print(f"🔍 POPULAR ROUTES ERROR: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        return Response({
+            'success': False,
+            'message': str(e),
+            'routes': []
+        })
+# fraud
+def detect_and_log_fraud_attempt(user, id_type, user_fan=None, user_fin=None, 
+                                 extracted_fan=None, extracted_fin=None, 
+                                 passenger_name=None, extracted_name=None,
+                                 ip_address=None, booking_reference=None, 
+                                 request=None):
+    """
+    Detect and log potential fraud attempts to database
+    """
+    try:
+        from core.models import FraudAttempt
+        
+        is_fraud = False
+        fraud_type = None
+        fraud_description = ""
+        severity = 'medium'
+        
+        if id_type == 'national_id':
+            # Case 1: User provided FAN but it doesn't match document FAN
+            if user_fan and extracted_fan and user_fan != extracted_fan:
+                is_fraud = True
+                fraud_type = 'fan_mismatch'
+                fraud_description = f"User FAN {user_fan} doesn't match document FAN {extracted_fan}"
+                severity = 'high'
+            
+            # Case 2: User provided FIN but it doesn't match document FIN  
+            elif user_fin and extracted_fin and user_fin != extracted_fin:
+                is_fraud = True
+                fraud_type = 'fin_mismatch'
+                fraud_description = f"User FIN {user_fin} doesn't match document FIN {extracted_fin}"
+                severity = 'high'
+            
+            # NEW CASE 3: Name mismatch (someone using someone else's ID)
+            elif passenger_name and extracted_name and passenger_name != extracted_name:
+                # Check if names are completely different (not just OCR errors)
+                def names_are_different(name1, name2):
+                    """Check if names are completely different people"""
+                    name1_words = set(name1.lower().split())
+                    name2_words = set(name2.lower().split())
+                    common_words = name1_words.intersection(name2_words)
+                    return len(common_words) == 0
+                
+                if names_are_different(passenger_name, extracted_name):
+                    is_fraud = True
+                    fraud_type = 'name_mismatch'
+                    fraud_description = f"User name '{passenger_name}' doesn't match ID name '{extracted_name}'"
+                    severity = 'critical'  # This is serious - using someone else's ID
+        
+        if is_fraud:
+            # Get user agent if request is provided
+            user_agent = None
+            if request:
+                user_agent = request.META.get('HTTP_USER_AGENT', '')
+            
+            # Create fraud attempt record
+            fraud_attempt = FraudAttempt.objects.create(
+                user=user,
+                fraud_type=fraud_type,
+                description=fraud_description,
+                id_type=id_type,
+                user_provided_fan=user_fan,
+                user_provided_fin=user_fin,
+                extracted_fan=extracted_fan,
+                extracted_fin=extracted_fin,
+                booking_reference=booking_reference,
+                passenger_name=passenger_name,
+                ip_address=ip_address,
+                user_agent=user_agent,
+                severity=severity,
+                is_blocked=(severity in ['high', 'critical']),
+                requires_review=True,
+                review_status='pending'
+            )
+            
+            # Calculate and save risk score
+            fraud_attempt.calculate_risk_score()
+            
+            print(f"🚨🚨🚨 FRAUD LOGGED: {fraud_type}")
+            print(f"🚨 User: {user.email}")
+            print(f"🚨 Description: {fraud_description}")
+            print(f"🚨 Fraud ID: {fraud_attempt.id}, Risk Score: {fraud_attempt.risk_score}")
+            
+            # ===== AUTO-BLOCK USER AFTER 3 FRAUD ATTEMPTS =====
+            user_fraud_count = FraudAttempt.objects.filter(user=user).count()
+            if user_fraud_count >= 3:
+                print(f"🚨 AUTO-BLOCK: User has {user_fraud_count} fraud attempts")
+                fraud_attempt.is_blocked = True
+                fraud_attempt.review_status = 'confirmed'
+                fraud_attempt.severity = 'critical'
+                fraud_attempt.save()
+                
+                # Block the user account
+                user.is_active = False  
+                user.save()
+                print(f"🚫 User {user.email} has been BLOCKED from system")
+            
+            return True, fraud_attempt
+        
+        return False, None
+        
+    except Exception as e:
+        print(f"Error in fraud detection: {e}")
+        import traceback
+        traceback.print_exc()
+        return False, None
+@csrf_exempt
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def verify_id(request):
+    """Handle ID verification for booking - WITH STRICT FAN/FIN MATCHING"""
+    try:
+        user = request.user
+        # ===== CHECK IF USER IS BLOCKED =====
+        if not user.is_active:
+            print(f"🚫 BLOCKED USER ATTEMPT: {user.email} tried to verify ID")
+            return Response({
+                'success': False,
+                'message': 'Your account has been blocked due to multiple fraud attempts.',
+                'blocked': True,
+                'contact_support': True,
+                'support_email': 'busgolden00@gmail.com',
+                'appeal_endpoint': '/api/submit-unblock-appeal/',
+                'appeal_instructions': 'To appeal, send email to busgolden00@gmail.com OR use the appeal form with your email and explanation.'
+            }, status=status.HTTP_403_FORBIDDEN)
+        data = request.data
+        
+        print(f"📄 VERIFY-ID API CALL RECEIVED")
+        print(f"📄 User: {user.id} - {user.email}")
+        print(f"📄 Data keys: {list(data.keys())}")
+        print(f"📄 Files received: {list(request.FILES.keys())}")
+        
+        # Extract ID verification data
+        id_type = data.get('id_type')
+        fan_number = data.get('fan_number')
+        fin_number = data.get('fin_number')
+        id_number = data.get('id_number')
+        schedule_id = data.get('schedule_id')
+        passenger_name = data.get('passenger_name')
+        booking_reference = data.get('booking_reference')
+        
+        id_front = request.FILES.get('id_front')
+        id_back = request.FILES.get('id_back')
+        
+        print(f"📄 ID Type: {id_type}")
+        print(f"📄 Passenger Name: {passenger_name}")
+        print(f"📄 Booking Ref: {booking_reference}")
+        print(f"📄 FAN: {fan_number}")
+        print(f"📄 FIN: {fin_number}")
+        print(f"📄 ID Front: {'Yes' if id_front else 'No'}")
+        print(f"📄 ID Back: {'Yes' if id_back else 'No'}")
+        
+        # ===== CRITICAL: Check for missing booking reference =====
+        if not booking_reference:
+            print("❌ ERROR: No booking_reference provided")
+            return Response({
+                'success': False,
+                'message': 'Booking reference is required for verification'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # ===== Check if already verified for THIS booking session =====
+        existing_booking_verification = IDVerification.objects.filter(
+            user=user,
+            booking_reference=booking_reference,
+            verification_status='verified'
+        ).first()
+        
+        if existing_booking_verification:
+            print(f"⚠️ Already verified for booking {booking_reference}")
+            return Response({
+                'success': False,
+                'message': 'ID already verified for this booking session',
+                'verification_id': existing_booking_verification.id,
+                'verification_status': 'verified'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # ===== BASIC VALIDATION =====
+        if not id_type:
+            return Response({
+                'success': False,
+                'message': 'ID type is required'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Clean and validate based on ID type
+        if id_type == 'national_id':
+            if not fan_number or not fin_number:
+                return Response({
+                    'success': False,
+                    'message': 'Both FAN and FIN numbers are required for National ID'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Clean the numbers
+            fan_number = fan_number.strip().replace(' ', '').replace('-', '')
+            fin_number = fin_number.strip().replace(' ', '').replace('-', '')
+            
+            # Validate FAN number: 16 digits
+            if not re.match(r'^\d{16}$', fan_number):
+                return Response({
+                    'success': False,
+                    'message': 'FAN number must be exactly 16 digits'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Validate FIN number: 12 digits
+            if not re.match(r'^\d{12}$', fin_number):
+                return Response({
+                    'success': False,
+                    'message': 'FIN number must be exactly 12 digits'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Use FAN as ID number
+            id_number = fan_number
+            
+            # National ID requires both front and back images
+            if not id_front or not id_back:
+                return Response({
+                    'success': False,
+                    'message': 'Both front and back images of National ID are required'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+        elif id_type == 'passport':
+            if not id_number:
+                return Response({
+                    'success': False,
+                    'message': 'Passport number is required'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            id_number = id_number.strip().upper()
+            
+            # Ethiopian passport: 2 letters + 7 digits (9 characters)
+            if not re.match(r'^[A-Z]{2}\d{7}$', id_number):
+                return Response({
+                    'success': False,
+                    'message': 'Ethiopian passport must be 2 letters followed by 7 digits (e.g., ET1234567)'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if not id_front:
+                return Response({
+                    'success': False,
+                    'message': 'Passport image is required'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+        elif id_type == 'driver_license':
+            if not id_number:
+                return Response({
+                    'success': False,
+                    'message': "Driver's license number is required"
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            id_number = id_number.strip().upper()
+            
+            # Ethiopian driver license: 5-15 alphanumeric characters
+            if not re.match(r'^[A-Z0-9]{5,15}$', id_number):
+                return Response({
+                    'success': False,
+                    'message': "Driver's license number must be 5-15 alphanumeric characters"
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if not id_front:
+                return Response({
+                    'success': False,
+                    'message': "Driver's license image is required"
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        else:
+            return Response({
+                'success': False,
+                'message': 'Invalid ID type'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # ===== FAN/FIN UNIQUENESS CHECK =====
+        if id_type == 'national_id':
+            # Check if FAN already exists for another user
+            existing_fan = IDVerification.objects.filter(
+                fan_number=fan_number,
+                verification_status='verified'
+            ).exclude(user=user).first()
+            
+            if existing_fan:
+                print(f"⚠️ FRAUD ALERT: FAN {fan_number} already used by user {existing_fan.user.email}")
+                return Response({
+                    'success': False,
+                    'message': 'This FAN number is already registered by another user',
+                    'fraud_alert': True,
+                    'existing_user': existing_fan.user.email[:3] + '***'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Check if FIN already exists for another user
+            existing_fin = IDVerification.objects.filter(
+                fin_number=fin_number,
+                verification_status='verified'
+            ).exclude(user=user).first()
+            
+            if existing_fin:
+                print(f"⚠️ FRAUD ALERT: FIN {fin_number} already used by user {existing_fin.user.email}")
+                return Response({
+                    'success': False,
+                    'message': 'This FIN number is already registered by another user',
+                    'fraud_alert': True,
+                    'existing_user': existing_fin.user.email[:3] + '***'
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # ===== FILE VALIDATION =====
+        allowed_types = ['image/jpeg', 'image/png', 'image/jpg', 'application/pdf']
+        
+        for file_name, file_obj in [('ID Front', id_front), ('ID Back', id_back)]:
+            if file_obj:
+                if file_obj.content_type not in allowed_types:
+                    return Response({
+                        'success': False,
+                        'message': f'{file_name} must be JPG, PNG, or PDF format'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                
+                if file_obj.size > 5 * 1024 * 1024:
+                    return Response({
+                        'success': False,
+                        'message': f'{file_name} too large. Maximum size is 5MB'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                
+                print(f"📄 File validated: {file_name} - Type: {file_obj.content_type}, Size: {file_obj.size} bytes")
+        
+        # ===== STEP 1: STRICT OCR EXTRACTION AND FAN/FIN VERIFICATION =====
+        verification_status = 'pending'
+        verification_notes = []
+        ocr_results = {}
+        front_text = ""
+        back_text = ""
+        
+        # Extract text from both images
+        if id_front and 'image' in id_front.content_type:
+            from .ocr_utils import extract_text_from_image
+            front_text = extract_text_from_image(id_front)
+            print(f"🔤 Front text extracted: {len(front_text)} characters")
+            if front_text:
+                print(f"🔤 Sample (first 200 chars): {front_text[:200]}")
+        
+        if id_back and 'image' in id_back.content_type:
+            from .ocr_utils import extract_text_from_image
+            back_text = extract_text_from_image(id_back)
+            print(f"🔤 Back text extracted: {len(back_text)} characters")
+            if back_text:
+                print(f"🔤 Sample (first 200 chars): {back_text[:200]}")
+        
+        # ===== STEP 1 FIX: STRICT NUMBER MATCHING FOR FAN/FIN =====
+        def extract_all_numbers(text):
+            """Extract all numbers from OCR text, grouped by length"""
+            if not text:
+                return {}
+            
+            # Clean text
+            clean_text = text.replace(' ', '').replace('\n', '').replace('\r', '')
+            
+            # Find all sequences of digits
+            all_numbers = re.findall(r'\d+', clean_text)
+            
+            # Group by length
+            numbers_by_length = {}
+            for num in all_numbers:
+                length = len(num)
+                if length not in numbers_by_length:
+                    numbers_by_length[length] = []
+                numbers_by_length[length].append(num)
+            
+            return numbers_by_length
+        
+        def strict_number_match(user_number, extracted_numbers, number_type="FIN"):
+            """
+            Strict verification that user-provided number matches what's actually in the document
+            Returns: (is_match, matched_number, confidence)
+            """
+            if not user_number:
+                return False, None, 0.0
+            
+            # Clean user number
+            user_clean = user_number.replace(' ', '').replace('-', '')
+            
+            # Check all extracted numbers
+            for extracted in extracted_numbers:
+                if extracted == user_clean:
+                    return True, extracted, 1.0  # Perfect match
+                
+                # Calculate similarity for partial matches
+                if len(extracted) == len(user_clean):
+                    matches = sum(1 for a, b in zip(extracted, user_clean) if a == b)
+                    similarity = matches / len(user_clean)
+                    
+                    if similarity >= 0.8:  # 80% similar (allows 2-3 digit OCR errors for 12-digit FIN)
+                        return True, extracted, similarity
+            
+            return False, None, 0.0
+        
+        # Extract numbers from front and back
+        front_numbers = extract_all_numbers(front_text)
+        back_numbers = extract_all_numbers(back_text)
+        
+        print(f"🔢 Front numbers by length: {front_numbers}")
+        print(f"🔢 Back numbers by length: {back_numbers}")
+        
+        # ===== STRICT FAN VERIFICATION =====
+        fan_verified = False
+        fan_match_info = None
+        
+        if id_type == 'national_id' and fan_number:
+            # Look for 16-digit numbers in front (FAN is usually on front)
+            front_16_digit = front_numbers.get(16, [])
+            back_16_digit = back_numbers.get(16, [])
+            
+            all_16_digit = front_16_digit + back_16_digit
+            
+            print(f"🔍 Looking for FAN {fan_number} in 16-digit numbers: {all_16_digit}")
+            
+            fan_match, matched_fan, confidence = strict_number_match(fan_number, all_16_digit, "FAN")
+            
+            if fan_match:
+                verification_notes.append(f"✅ FAN verified (confidence: {confidence:.1%})")
+                ocr_results['fan_verified'] = True
+                ocr_results['matched_fan'] = matched_fan
+                ocr_results['fan_confidence'] = confidence
+                fan_verified = True
+                fan_match_info = f"Matched: {matched_fan}"
+            else:
+                verification_notes.append(f"❌ FAN NOT FOUND - Document has: {all_16_digit}")
+                ocr_results['fan_verified'] = False
+                ocr_results['available_fan_numbers'] = all_16_digit
+                
+                # ===== FRAUD DETECTION for FAN mismatch =====
+                print("🚨 Potential fraud detected - FAN mismatch...")
+                
+                # Get IP address
+                ip_address = request.META.get('REMOTE_ADDR', '')
+                
+                # Extract the FAN that WAS found in the document
+                extracted_fan = all_16_digit[0] if all_16_digit else None
+                extracted_fin = None  # We don't know FIN yet
+                
+                # Log the fraud attempt
+                fraud_detected, fraud_record = detect_and_log_fraud_attempt(
+                    user=user,
+                    id_type=id_type,
+                    user_fan=fan_number,
+                    user_fin=fin_number,
+                    extracted_fan=extracted_fan,
+                    extracted_fin=extracted_fin,
+                    passenger_name=passenger_name,
+                    ip_address=ip_address,
+                    booking_reference=booking_reference,
+                    request=request
+                )
+                
+                return Response({
+                    'success': False,
+                    'message': 'FAN number does not match the ID document',
+                    'security_issue': True,
+                    'fraud_alert': fraud_detected,
+                    'details': f'Your FAN: {fan_number}\nDocument FAN numbers: {", ".join(all_16_digit) if all_16_digit else "None found"}',
+                    'user_action': 'Please check: 1) Are you using the correct Ethiopian National ID? 2) Is the FAN number correct? 3) Upload clearer images'
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # ===== STRICT FIN VERIFICATION =====
+        fin_verified = False
+        fin_match_info = None
+        
+        if id_type == 'national_id' and fin_number:
+            # Look for numbers CLOSE to 12 digits (OCR errors)
+            fin_candidates = []
+            
+            # Check front for numbers 11-14 digits long
+            for length in range(11, 15):  # 11, 12, 13, 14
+                front_candidates = front_numbers.get(length, [])
+                back_candidates = back_numbers.get(length, [])
+                fin_candidates.extend(front_candidates + back_candidates)
+            
+            print(f"🔍 Looking for FIN {fin_number} in candidates: {fin_candidates}")
+            
+            if fin_candidates:
+                fin_match, matched_fin, confidence = strict_number_match(fin_number, fin_candidates, "FIN")
+                
+                if fin_match:
+                    verification_notes.append(f"✅ FIN verified (confidence: {confidence:.1%})")
+                    ocr_results['fin_verified'] = True
+                    ocr_results['matched_fin'] = matched_fin
+                    ocr_results['fin_confidence'] = confidence
+                    fin_verified = True
+                    fin_match_info = f"Matched: {matched_fin}"
+                else:
+                    verification_notes.append(f"❌ FIN NOT FOUND - Candidates: {fin_candidates}")
+                    ocr_results['fin_verified'] = False
+                    ocr_results['available_fin_candidates'] = fin_candidates
+                    
+                    # ===== FRAUD DETECTION for FIN mismatch =====
+                    print("🚨 Potential fraud detected - FIN mismatch...")
+                    
+                    # Get IP address
+                    ip_address = request.META.get('REMOTE_ADDR', '')
+                    
+                    # Extract the FIN that WAS found in the document
+                    extracted_fin = fin_candidates[0] if fin_candidates else None
+                    extracted_fan = all_16_digit[0] if 'all_16_digit' in locals() and all_16_digit else None
+                    
+                    # Log the fraud attempt
+                    fraud_detected, fraud_record = detect_and_log_fraud_attempt(
+                        user=user,
+                        id_type=id_type,
+                        user_fan=fan_number,
+                        user_fin=fin_number,
+                        extracted_fan=extracted_fan,
+                        extracted_fin=extracted_fin,
+                        passenger_name=passenger_name,
+                        ip_address=ip_address,
+                        booking_reference=booking_reference,
+                        request=request
+                    )
+                    
+                    return Response({
+                        'success': False,
+                        'message': 'FIN number does not match the ID document',
+                        'security_issue': True,
+                        'fraud_alert': fraud_detected,
+                        'details': f'Your FIN: {fin_number}\nDocument contains different FIN: {extracted_fin}',
+                        'user_action': 'Please use your own Ethiopian National ID. This attempt has been logged for security review.',
+                        'requires_manual_review': True
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            else:
+                verification_notes.append(f"❌ NO FIN CANDIDATES FOUND in document")
+                ocr_results['fin_verified'] = False
+                
+                return Response({
+                    'success': False,
+                    'message': 'Could not find FIN number in ID document',
+                    'security_issue': True,
+                    'details': f'No 11-14 digit numbers found in the document. Your FIN: {fin_number}',
+                    'user_action': 'Please: 1) Check that you uploaded BOTH sides of Ethiopian National ID 2) Ensure images are clear 3) FIN should be visible on the ID'
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # ===== STEP 2: STRICT NAME MATCHING - REJECT IF NAMES DON'T MATCH =====
+        if fan_verified and fin_verified and passenger_name:
+            from .ocr_utils import extract_personal_info
+            
+            # Extract name from OCR text
+            combined_text = front_text + "\n" + back_text
+            extracted_info = extract_personal_info(combined_text)
+            extracted_name = extracted_info.get('name', '')
+            
+            if extracted_name:
+                # Clean the extracted name (remove "s " prefix if present)
+                if extracted_name.startswith('s '):
+                    extracted_name = extracted_name[2:].strip()
+                
+                print(f"🔤 Cleaned extracted name: '{extracted_name}'")
+                print(f"🔤 Passenger name: '{passenger_name}'")
+                
+                # Simple name similarity check
+                def name_similarity(name1, name2):
+                    """Check if names are similar"""
+                    name1_clean = name1.lower().strip()
+                    name2_clean = name2.lower().strip()
+                    
+                    # Split into words
+                    words1 = set(name1_clean.split())
+                    words2 = set(name2_clean.split())
+                    
+                    # Look for common words (at least 3 letters)
+                    common_words = [w for w in words1 if len(w) >= 3 and w in words2]
+                    
+                    print(f"  Words comparison: {words1} vs {words2}")
+                    print(f"  Common words: {common_words}")
+                    
+                    return len(common_words) > 0
+                
+                if name_similarity(passenger_name, extracted_name):
+                    verification_notes.append(f"✅ Name matches: {extracted_name}")
+                    ocr_results['name_match'] = True
+                    ocr_results['extracted_name'] = extracted_name
+                else:
+                    verification_notes.append(f"❌ NAME MISMATCH - Document: {extracted_name}, User: {passenger_name}")
+                    ocr_results['name_match'] = False
+                    ocr_results['extracted_name'] = extracted_name
+                    
+                    # ===== CRITICAL: REJECT IF NAMES DON'T MATCH + FRAUD DETECTION =====
+                    print("🚨 Potential fraud detected - Name mismatch...")
+                    
+                    # Get IP address
+                    ip_address = request.META.get('REMOTE_ADDR', '')
+                    
+                    # Log the fraud attempt for name mismatch
+                    fraud_detected, fraud_record = detect_and_log_fraud_attempt(
+                        user=user,
+                        id_type=id_type,
+                        user_fan=fan_number,
+                        user_fin=fin_number,
+                        extracted_fan=fan_number if fan_verified else None,
+                        extracted_fin=fin_number if fin_verified else None,
+                        passenger_name=passenger_name,
+                        extracted_name=extracted_name,
+                        ip_address=ip_address,
+                        booking_reference=booking_reference,
+                        request=request
+                    )
+                    
+                    return Response({
+                        'success': False,
+                        'message': 'ID document does not match passenger name',
+                        'security_issue': True,
+                        'fraud_alert': fraud_detected,
+                        'details': f'ID belongs to: {extracted_name}\nYou entered: {passenger_name}',
+                        'user_action': 'Please: 1) Use your own ID 2) Enter the correct name matching the ID 3) If booking for someone else, they need to verify their own ID'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            else:
+                verification_notes.append("⚠️ Could not extract name from document")
+                ocr_results['name_match'] = None
+        
+        # ===== STEP 3: DOCUMENT CONSISTENCY CHECK =====
+        print("🔍 STEP 3: Checking front/back document consistency...")
+        
+        # Reset file pointers first
+        id_front.seek(0)
+        id_back.seek(0)
+        
+        # Import the consistency check function
+        from .ocr_utils import check_id_document_consistency
+        
+        is_consistent, consistency_message, consistency_score = check_id_document_consistency(
+            id_front, 
+            id_back, 
+            fan_number if id_type == 'national_id' else None,
+            fin_number if id_type == 'national_id' else None
+        )
+        
+        print(f"📊 Consistency check: {is_consistent}, Score: {consistency_score}, Message: {consistency_message}")
+        
+        if not is_consistent:
+            return Response({
+                'success': False,
+                'message': 'ID document verification failed',
+                'security_issue': True,
+                'details': consistency_message,
+                'user_action': 'Please upload clear images of the same Ethiopian National ID (front and back)'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Add to verification notes
+        verification_notes.append(f"✅ Document consistency: {consistency_message} (score: {consistency_score:.1f})")
+        
+        # ===== DECIDE VERIFICATION STATUS =====
+        if id_type == 'national_id':
+            if fan_verified and fin_verified:
+                verification_status = 'verified'
+                verification_notes.append("✅ FAN and FIN both verified successfully")
+            else:
+                verification_status = 'pending'
+                verification_notes.append("⚠️ FAN/FIN verification incomplete")
+        
+        # ===== CREATE VERIFICATION RECORD =====
+        id_verification = IDVerification.objects.create(
+            user=user,
+            id_type=id_type,
+            id_number=id_number,
+            passenger_name=passenger_name,
+            booking_reference=booking_reference,
+            full_name=passenger_name or f"{user.first_name} {user.last_name}".strip(),
+            fan_number=fan_number if id_type == 'national_id' else None,
+            fin_number=fin_number if id_type == 'national_id' else None,
+            verification_status=verification_status,
+            verification_source='booking_session',
+            rejection_reason='\n'.join(verification_notes) if verification_status != 'verified' else None,
+            notes=f"Booking: {booking_reference}\nVerification Notes: {' | '.join(verification_notes)}\nOCR Results: {ocr_results}\nConsistency Score: {consistency_score}"
+        )
+        
+        # Save uploaded files
+        import uuid
+        
+        if id_type == 'national_id':
+            if id_front:
+                filename = f"national_id_front_{uuid.uuid4().hex[:8]}_{id_front.name}"
+                id_verification.id_front_image.save(filename, id_front)
+            
+            if id_back:
+                filename = f"national_id_back_{uuid.uuid4().hex[:8]}_{id_back.name}"
+                id_verification.id_back_image.save(filename, id_back)
+                
+        elif id_type == 'passport':
+            if id_front:
+                filename = f"passport_{uuid.uuid4().hex[:8]}_{id_front.name}"
+                id_verification.passport_image.save(filename, id_front)
+            id_verification.passport_number = id_number
+                
+        elif id_type == 'driver_license':
+            if id_front:
+                filename = f"drivers_license_{uuid.uuid4().hex[:8]}_{id_front.name}"
+                id_verification.drivers_license_image.save(filename, id_front)
+            id_verification.license_number = id_number
+        
+        # Mark as verified if status is verified
+        if verification_status == 'verified':
+            id_verification.verified_at = timezone.now()
+            id_verification.verified_by = user
+            id_verification.valid_until = timezone.now() + timedelta(hours=24)
+        
+        id_verification.save()
+        
+        # ===== RETURN RESPONSE =====
+        if verification_status == 'verified':
+            response_data = {
+                'success': True,
+                'message': '✅ ID verification successful for this booking!',
+                'verification_id': id_verification.id,
+                'verification_status': 'verified',
+                'verification_scope': 'booking_session',
+                'valid_until': id_verification.valid_until.isoformat() if id_verification.valid_until else None,
+                'verification_notes': verification_notes,
+                'ocr_results': ocr_results,
+                'consistency_score': consistency_score,
+                'session_data': {
+                    'booking_reference': booking_reference,
+                    'passenger_name': passenger_name,
+                    'verified_at': timezone.now().isoformat()
+                }
+            }
+            
+            return Response(response_data)
+        else:
+            return Response({
+                'success': False,
+                'message': '🔄 ID verification requires manual review',
+                'verification_id': id_verification.id,
+                'verification_status': 'pending',
+                'verification_notes': verification_notes,
+                'requires_staff_review': True,
+                'review_reason': 'FAN/FIN verification incomplete'
+            })
+        
+    except Exception as e:
+        print(f"❌❌❌ CRITICAL ERROR in verify_id:")
+        print(f"❌ Error type: {type(e).__name__}")
+        print(f"❌ Error message: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        
+        return Response({
+            'success': False,
+            'message': f'Server error: {str(e)[:100]}...',
+            'error_type': 'server'
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+#==================== CHECK ID STATUS VIEW ====================       
+@csrf_exempt
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def check_id_status(request):
+    """Check user's ID verification status - UPDATED FOR SESSION-BASED VERIFICATION"""
+    try:
+        user = request.user
+        
+        # Get booking reference from query parameters
+        booking_reference = request.GET.get('booking_reference')
+        passenger_name = request.GET.get('passenger_name')
+        
+        print(f"🔍 Checking ID status: User={user.id}, Booking={booking_reference}, Passenger={passenger_name}")
+        
+        # ===== IMPORTANT: Check session-based verification first =====
+        if booking_reference:
+            # Check for verified ID for THIS specific booking session
+            booking_verification = IDVerification.objects.filter(
+                user=user,
+                booking_reference=booking_reference,
+                verification_status='verified'
+            ).order_by('-verified_at').first()
+            
+            if booking_verification:
+                # Check if verification is still valid (not expired)
+                is_expired = False
+                if booking_verification.valid_until:
+                    is_expired = timezone.now() > booking_verification.valid_until
+                
+                if not is_expired:
+                    print(f"✅ Found valid session verification for booking {booking_reference}")
+                    return Response({
+                        'success': True,
+                        'id_verified': True,
+                        'verification_type': 'session_based',
+                        'verification_id': booking_verification.id,
+                        'id_type': booking_verification.id_type,
+                        'id_number': booking_verification.id_number,
+                        'passenger_name': booking_verification.passenger_name,
+                        'booking_reference': booking_verification.booking_reference,
+                        'verified_at': booking_verification.verified_at.isoformat() if booking_verification.verified_at else None,
+                        'valid_until': booking_verification.valid_until.isoformat() if booking_verification.valid_until else None,
+                        'verification_source': booking_verification.verification_source,
+                        'message': 'ID verified for this booking session'
+                    })
+                else:
+                    print(f"⚠️ Session verification expired for booking {booking_reference}")
+                    return Response({
+                        'success': True,
+                        'id_verified': False,
+                        'verification_type': 'expired',
+                        'message': 'Previous ID verification has expired. Please verify again.'
+                    })
+        
+        # ===== Fallback: Check for any verified ID (for backward compatibility) =====
+        # First check if user has any verified ID verification
+        id_verification = IDVerification.objects.filter(
+            user=user,
+            verification_status='verified'
+        ).order_by('-verified_at').first()
+        
+        if id_verification:
+            # Check if it's a permanent verification or session-based
+            verification_type = 'permanent' if not id_verification.booking_reference else 'session_based'
+            
+            return Response({
+                'success': True,
+                'id_verified': True,
+                'verification_type': verification_type,
+                'id_type': id_verification.id_type,
+                'id_number': id_verification.id_number,
+                'full_name': id_verification.full_name,
+                'phone_number': id_verification.phone_number,
+                'fan_number': id_verification.fan_number,
+                'fin_number': id_verification.fin_number,
+                'verification_date': id_verification.verified_at.isoformat() if id_verification.verified_at else None,
+                'verification_id': id_verification.id,
+                'message': 'ID is verified',
+                'notes': id_verification.notes,
+                'warning': 'This is a general verification. For booking, session-specific verification is required.'
+            })
+        else:
+            # Check if user has a pending verification
+            pending_verification = IDVerification.objects.filter(
+                user=user,
+                verification_status='pending'
+            ).order_by('-created_at').first()
+            
+            if pending_verification:
+                return Response({
+                    'success': True,
+                    'id_verified': False,
+                    'id_type': pending_verification.id_type,
+                    'id_number': pending_verification.id_number,
+                    'verification_status': 'pending',
+                    'verification_id': pending_verification.id,
+                    'message': 'ID verification is pending review',
+                    'notes': pending_verification.notes
+                })
+            
+            # Check if user has ID info in user model (for backward compatibility)
+            if hasattr(user, 'id_verified') and user.id_verified and user.id_type and user.id_number:
+                return Response({
+                    'success': True,
+                    'id_verified': True,
+                    'verification_type': 'legacy',
+                    'id_type': user.id_type,
+                    'id_number': user.id_number,
+                    'verification_date': user.id_verification_date.isoformat() if hasattr(user, 'id_verification_date') and user.id_verification_date else None,
+                    'message': 'ID is verified (legacy system)',
+                    'note': 'This is legacy user model data. Session-based verification required for booking.'
+                })
+            else:
+                return Response({
+                    'success': True,
+                    'id_verified': False,
+                    'message': 'ID not verified yet'
+                })
+            
+    except Exception as e:
+        print(f"❌ Error checking ID status: {str(e)}")
+        return Response({
+            'success': False,
+            'message': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+#  
+@csrf_exempt
+@api_view(['POST'])
+def submit_unblock_appeal(request):
+    """Allow blocked users to submit appeal (uses review_notes field)"""
+    try:
+        data = request.data
+        email = data.get('email')
+        appeal_text = data.get('appeal_text')
+        
+        print(f"📝 UNBLOCK APPEAL: Email={email}, Text length={len(appeal_text) if appeal_text else 0}")
+        print(f"📝 Request data: {data}")
+        print(f"📝 User making request: {request.user if request.user.is_authenticated else 'Anonymous'}")
+        
+        if not email or not appeal_text:
+            print(f"❌ Missing data: email={email}, appeal_text={'present' if appeal_text else 'missing'}")
+            return Response({
+                'success': False,
+                'message': 'Email and appeal text are required'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Find user
+        try:
+            user = User.objects.get(email=email)
+            print(f"✅ User found: {user.id} - {user.email} - is_active={user.is_active}")
+        except User.DoesNotExist:
+            print(f"❌ User not found with email: {email}")
+            return Response({
+                'success': False,
+                'message': 'User not found'
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Check if user is actually blocked
+        print(f"🔍 Checking user status: is_active={user.is_active}")
+        if user.is_active:
+            print(f"⚠️ User is NOT blocked (is_active=True)")
+            return Response({
+                'success': False,
+                'message': 'Your account is not blocked'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Find ALL fraud attempts for this user
+        fraud_attempts = FraudAttempt.objects.filter(user=user).order_by('-detected_at')
+        print(f"🔍 Fraud attempts found: {fraud_attempts.count()}")
+        
+        if not fraud_attempts.exists():
+            print(f"❌ No fraud record found for user {user.email}")
+            return Response({
+                'success': False,
+                'message': 'No fraud record found'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Update the latest fraud attempt with appeal in review_notes
+        latest_fraud = fraud_attempts.first()
+        print(f"✅ Latest fraud attempt: ID={latest_fraud.id}, Type={latest_fraud.fraud_type}")
+        
+        # Create appeal message
+        appeal_message = f"""
+=== USER APPEAL SUBMITTED ===
+Date: {timezone.now().strftime('%Y-%m-%d %H:%M:%S')}
+User: {user.email}
+User ID: {user.id}
+
+APPEAL TEXT:
+{appeal_text}
+
+Previous notes:
+{latest_fraud.review_notes or 'None'}
+"""
+        
+        latest_fraud.review_notes = appeal_message
+        latest_fraud.review_status = 'pending'  # Reset to pending for review
+        latest_fraud.requires_review = True
+        latest_fraud.save()
+        
+        print(f"📝 Appeal saved to FraudAttempt ID: {latest_fraud.id}")
+        
+        # Send email to admin (busgolden00@gmail.com)
+        try:
+            send_mail(
+                subject=f'🚨 GoldenBus - User Appeal: {user.email}',
+                message=f"""User {user.email} has submitted an appeal to be unblocked.
+
+📝 APPEAL TEXT:
+{appeal_text}
+
+📊 FRAUD DETAILS:
+- Type: {latest_fraud.get_fraud_type_display()}
+- Description: {latest_fraud.description}
+- Risk Score: {latest_fraud.risk_score}
+- Total Fraud Attempts: {fraud_attempts.count()}
+- Blocked: {latest_fraud.is_blocked}
+
+👤 USER INFO:
+- Name: {user.get_full_name() or 'Not provided'}
+- Phone: {user.phone or 'Not provided'}
+- Registered: {user.date_joined.strftime('%Y-%m-%d')}
+
+🔍 REVIEW IN ADMIN:
+http://localhost:8000/admin/core/fraudattempt/{latest_fraud.id}/change/
+
+⚠️ Action required: Review appeal and update review_status accordingly.
+""",
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=['busgolden00@gmail.com'],  # Your admin email
+                fail_silently=True,
+            )
+            print(f"📧 Email sent to busgolden00@gmail.com")
+        except Exception as email_error:
+            print(f"📧 Email error: {email_error}")
+        
+        return Response({
+            'success': True,
+            'message': '✅ Appeal submitted successfully! Admin will review within 24 hours.',
+            'appeal_id': latest_fraud.id,
+            'contact_email': 'busgolden00@gmail.com',
+            'instructions': 'You will receive an email once your appeal is reviewed.'
+        })
+        
+    except Exception as e:
+        print(f"❌❌❌ CRITICAL APPEAL ERROR: {e}")
+        import traceback
+        traceback.print_exc()
+        return Response({
+            'success': False,
+            'message': 'Server error. Please try again or email busgolden00@gmail.com'
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def check_user_status(request):
+    """
+    Check if user is active/blocked
+    This endpoint is called by frontend to verify user can book
+    """
+    try:
+        user = request.user
+        
+        # Check for FraudAttempt blocking
+        from .models import FraudAttempt
+        fraud_attempts = FraudAttempt.objects.filter(
+            user=user,
+            is_blocked=True,
+            review_status='confirmed'
+        ).order_by('-detected_at').first()
+        
+        # FIX: Staff users can be inactive but still allowed
+        if user.is_staff or user.is_superuser:
+            # Staff users: only block if explicitly flagged by fraud system
+            is_blocked = fraud_attempts and fraud_attempts.is_blocked
+        else:
+            # Regular users: block if inactive OR flagged by fraud system
+            is_blocked = (not user.is_active) or (fraud_attempts and fraud_attempts.is_blocked)
+        
+        response_data = {
+            'success': True,
+            'user_id': user.id,
+            'email': user.email,
+            'is_active': user.is_active,
+            'is_blocked': is_blocked,
+            'can_book': not is_blocked,
+            'fraud_blocked': fraud_attempts is not None,
+            'blocked_reason': fraud_attempts.description if fraud_attempts else None,
+            'user_type': user.user_type,
+            'is_staff': user.is_staff,
+        }
+        
+        # If blocked, return 403
+        if is_blocked:
+            return Response(response_data, status=status.HTTP_403_FORBIDDEN)
+        
+        return Response(response_data)
+        
+    except Exception as e:
+        print(f"❌ User status check error: {e}")
+        return Response({
+            'success': False,
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_pending_appeals(request):
+    """Get all pending fraud appeals for admin review - ADMIN ONLY"""
+    try:
+        # Check if user is staff/admin
+        if not request.user.is_staff and not request.user.is_superuser:
+            return Response({
+                'success': False,
+                'message': 'Access denied. Admin access required.'
+            }, status=status.HTTP_403_FORBIDDEN)
+        
+        # Get all fraud attempts that need review
+        from .models import FraudAttempt
+        pending_frauds = FraudAttempt.objects.filter(
+            requires_review=True,
+            review_status='pending'
+        ).order_by('-detected_at')
+        
+        appeals_list = []
+        for fraud in pending_frauds:
+            # Extract appeal text from review_notes
+            appeal_text = 'No appeal text'
+            if fraud.review_notes and 'APPEAL TEXT:' in fraud.review_notes:
+                try:
+                    appeal_text = fraud.review_notes.split('APPEAL TEXT:')[1].split('\n\nPrevious notes:')[0].strip()
+                except:
+                    appeal_text = fraud.review_notes
+            
+            appeals_list.append({
+                'id': fraud.id,
+                'user_id': fraud.user.id,
+                'user_email': fraud.user.email,
+                'fraud_type': fraud.get_fraud_type_display(),
+                'description': fraud.description,
+                'detected_at': fraud.detected_at,
+                'severity': fraud.severity,
+                'risk_score': fraud.risk_score,
+                'is_blocked': fraud.is_blocked,
+                'review_notes': fraud.review_notes,
+                'appeal_text': appeal_text,
+                'user_info': {
+                    'name': fraud.user.get_full_name(),
+                    'phone': fraud.user.phone,
+                    'date_joined': fraud.user.date_joined,
+                    'is_active': fraud.user.is_active
+                }
+            })
+        
+        return Response({
+            'success': True,
+            'pending_appeals_count': pending_frauds.count(),
+            'appeals': appeals_list
+        })
+        
+    except Exception as e:
+        print(f"❌ Error getting pending appeals: {e}")
+        return Response({
+            'success': False,
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

@@ -1,7 +1,7 @@
 from django.db import models
 from django.contrib.auth.models import AbstractUser
 from datetime import datetime, timedelta # Import datetime and timedelta for conversion and conflicts
-
+from django.utils import timezone  #
 # ========== CUSTOM USER MODEL ==========
 class User(AbstractUser):
     USER_TYPE_CHOICES = [
@@ -209,12 +209,18 @@ class Ticket(models.Model):
         ],
         default='confirmed'
     )
+    
     def __str__(self):
         return f"Ticket #{self.id} - Seat {self.seat_number}"
-
+    
+    is_seat_available = models.BooleanField(
+        default=True,
+        help_text="Whether this seat is currently available for booking"
+    )
+    
     class Meta:
         unique_together = ['schedule', 'seat_number']
-
+    
     ticket_type = models.CharField(
         max_length=20,
         choices=[
@@ -223,6 +229,7 @@ class Ticket(models.Model):
         ],
         default='non_refundable'
     )
+    
     refund_status = models.CharField(
         max_length=20,
         choices=[
@@ -234,11 +241,13 @@ class Ticket(models.Model):
         ],
         default='none'
     )
+    
     refund_amount = models.DecimalField(
         max_digits=10, 
         decimal_places=2, 
         default=0.00
     )
+    
     refund_requested_at = models.DateTimeField(null=True, blank=True)
     refund_processed_at = models.DateTimeField(null=True, blank=True)
     
@@ -266,6 +275,39 @@ class Ticket(models.Model):
             status__in=['pending', 'requested', 'approved', 'rejected']
         ).first()
         return refund_request.status if refund_request else None
+    
+    # ===== ADD THIS SAVE METHOD =====
+    def save(self, *args, **kwargs):
+        """
+        Auto-update is_seat_available based on refund_status
+        """
+        # Update seat availability
+        if self.refund_status == 'processed':
+            self.is_seat_available = True  # Seat is available after processed refund
+        else:
+            # All other statuses mean seat is occupied
+            self.is_seat_available = False
+        
+        # Call the parent save method
+        super().save(*args, **kwargs)
+    
+    # ===== OPTIONAL: Add a computed property for convenience =====
+    @property
+    def seat_is_available_for_booking(self):
+        """
+        Computed property that returns True if seat can be booked
+        This always returns fresh calculation
+        """
+        return self.refund_status == 'processed'
+    
+    def mark_as_processed(self):
+        """
+        Helper method to mark ticket as processed and update seat availability
+        """
+        self.refund_status = 'processed'
+        self.refund_processed_at = timezone.now()
+        self.is_seat_available = True
+        self.save()
 # ========== PAYMENT MODEL ==========
 class Payment(models.Model):
     PAYMENT_STATUS = (
@@ -587,3 +629,237 @@ class Notification(models.Model):
     
     def __str__(self):
         return f"{self.notification_type} - {self.user.username} ({'read' if self.is_read else 'unread'})"
+
+# In models.py - update your IDVerification model
+class IDVerification(models.Model):
+    """Model to store detailed ID verification information"""
+    
+    ID_TYPE_CHOICES = [
+        ('national_id', 'National ID'),
+        ('passport', 'Passport'),
+        ('driver_license', "Driver's License"),
+    ]
+    
+    GENDER_CHOICES = [
+        ('male', 'Male'),
+        ('female', 'Female'),
+        ('other', 'Other'),
+    ]
+    
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='id_verifications')
+    
+    # Basic ID Information
+    id_type = models.CharField(max_length=20, choices=ID_TYPE_CHOICES)
+    id_number = models.CharField(max_length=50)  # Increased from 20 to 50 for FAN+FIN combination
+    id_verification_date = models.DateTimeField(blank=True, null=True)
+    
+    # Personal Information (to be extracted from ID)
+    full_name = models.CharField(max_length=100, blank=True, null=True)
+    passenger_name = models.CharField(max_length=100, blank=True, null=True)  # For per-passenger
+    booking_reference = models.CharField(max_length=50, blank=True, null=True)  # Session link
+    verification_source = models.CharField(max_length=20, default='manual')  # 'booking_session', 'manual', etc.
+    valid_until = models.DateTimeField(blank=True, null=True)  
+    date_of_birth = models.DateField(blank=True, null=True)
+    sex = models.CharField(max_length=10, choices=GENDER_CHOICES, blank=True, null=True)
+    nationality = models.CharField(max_length=50, blank=True, null=True)
+        # Contact Information
+    phone_number = models.CharField(max_length=20, blank=True, null=True)
+    email = models.EmailField(blank=True, null=True)
+    
+    # National ID Specific Fields
+    fan_number = models.CharField(max_length=16, blank=True, null=True)  # 16 digits
+    fin_number = models.CharField(max_length=12, blank=True, null=True)  # 12 digits
+    
+    # Passport Specific Fields
+    passport_number = models.CharField(max_length=20, blank=True, null=True)
+    issuing_country = models.CharField(max_length=50, blank=True, null=True)
+    issue_date = models.DateField(blank=True, null=True)
+    expiry_date = models.DateField(blank=True, null=True)
+    
+    # Driver's License Specific Fields
+    license_number = models.CharField(max_length=15, blank=True, null=True)
+    license_class = models.CharField(max_length=10, blank=True, null=True)
+    issue_authority = models.CharField(max_length=100, blank=True, null=True)
+    
+    # Document Storage
+    id_front_image = models.ImageField(upload_to='id_verification/front/', blank=True, null=True)
+    id_back_image = models.ImageField(upload_to='id_verification/back/', blank=True, null=True)
+    passport_image = models.ImageField(upload_to='id_verification/passport/', blank=True, null=True)
+    drivers_license_image = models.ImageField(upload_to='id_verification/drivers_license/', blank=True, null=True)
+    
+    # Verification Status
+    verification_status = models.CharField(
+        max_length=20,
+        choices=[
+            ('pending', 'Pending'),
+            ('verified', 'Verified'),
+            ('rejected', 'Rejected'),
+        ],
+        default='pending'
+    )
+    verified_by = models.ForeignKey(User, on_delete=models.SET_NULL, blank=True, null=True, related_name='verified_ids')
+    verified_at = models.DateTimeField(blank=True, null=True)
+    rejection_reason = models.TextField(blank=True, null=True)
+    notes = models.TextField(blank=True, null=True)
+    
+    # Metadata
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    def __str__(self):
+        return f"{self.user.email} - {self.id_type} - {self.id_number[:20]}..."
+#Fraud Attempt Model
+class FraudAttempt(models.Model):
+    """Model to store fraud attempts"""
+    
+    # Reuse the ID_TYPE_CHOICES from IDVerification model
+    FRAUD_TYPES = [
+        ('fan_mismatch', 'FAN Number Mismatch'),
+        ('fin_mismatch', 'FIN Number Mismatch'),
+        ('document_mismatch', 'Document Mismatch'),
+        ('multiple_ids', 'Multiple IDs from Same User'),
+        ('fake_id', 'Fake/Suspicious ID'),
+        ('name_mismatch', 'Name Mismatch'),
+        ('id_reuse', 'ID Reused by Different User'),
+    ]
+    
+    SEVERITY_LEVELS = [
+        ('low', 'Low Risk'),
+        ('medium', 'Medium Risk'),
+        ('high', 'High Risk'),
+        ('critical', 'Critical Risk'),
+    ]
+    
+    REVIEW_STATUS_CHOICES = [
+        ('pending', 'Pending Review'),
+        ('investigating', 'Under Investigation'),
+        ('confirmed', 'Confirmed Fraud'),
+        ('false_positive', 'False Positive'),
+        ('resolved', 'Resolved'),
+    ]
+    
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='fraud_attempts')
+    fraud_type = models.CharField(max_length=50, choices=FRAUD_TYPES)
+    description = models.TextField()
+    
+    # ID information (use same choices as IDVerification)
+    id_type = models.CharField(max_length=20, choices=IDVerification.ID_TYPE_CHOICES, null=True, blank=True)
+    user_provided_fan = models.CharField(max_length=50, null=True, blank=True)
+    user_provided_fin = models.CharField(max_length=50, null=True, blank=True)
+    extracted_fan = models.CharField(max_length=50, null=True, blank=True)
+    extracted_fin = models.CharField(max_length=50, null=True, blank=True)
+    
+    # Verification details
+    booking_reference = models.CharField(max_length=100, null=True, blank=True)
+    passenger_name = models.CharField(max_length=200, null=True, blank=True)
+    
+    # Technical details
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.TextField(null=True, blank=True)
+    
+    # Risk assessment
+    severity = models.CharField(max_length=20, choices=SEVERITY_LEVELS, default='medium')
+    risk_score = models.IntegerField(default=50)  # 0-100
+    is_blocked = models.BooleanField(default=False)
+    requires_review = models.BooleanField(default=True)
+    
+    # Status tracking
+    reviewed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='reviewed_frauds')
+    review_notes = models.TextField(null=True, blank=True)
+    review_status = models.CharField(max_length=50, choices=REVIEW_STATUS_CHOICES, default='pending')
+    appeal_text = models.TextField(blank=True, null=True, verbose_name="Appeal/Explanation from User")
+    appeal_submitted_at = models.DateTimeField(blank=True, null=True)
+    appeal_status = models.CharField(max_length=20, choices=[
+        ('no_appeal', 'No Appeal'),
+        ('pending_review', 'Appeal Pending Review'),
+        ('approved', 'Appeal Approved - User Unblocked'),
+        ('rejected', 'Appeal Rejected'),
+    ], default='no_appeal')
+    appeal_review_notes = models.TextField(blank=True, null=True, verbose_name="Admin Review Notes")
+    # Timestamps
+    detected_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    
+    class Meta:
+        ordering = ['-detected_at']
+        verbose_name = 'Fraud Attempt'
+        verbose_name_plural = 'Fraud Attempts'
+        indexes = [
+            models.Index(fields=['user', 'fraud_type']),
+            models.Index(fields=['detected_at']),
+            models.Index(fields=['review_status']),
+        ]
+    
+    def __str__(self):
+        return f"Fraud Attempt #{self.id}: {self.get_fraud_type_display()} - User {self.user.email}"
+    
+    def mark_as_reviewed(self, user, notes=None, status='confirmed'):
+        """Mark fraud attempt as reviewed"""
+        self.reviewed_by = user
+        self.review_notes = notes
+        self.review_status = status
+        self.reviewed_at = timezone.now()
+        if status in ['confirmed', 'resolved']:
+            self.resolved_at = timezone.now()
+        self.save()
+    
+    def calculate_risk_score(self):
+        """Calculate risk score based on various factors"""
+        score = 50  # Base score
+        
+        # Adjust based on fraud type
+        if self.fraud_type == 'id_reuse':
+            score += 30
+        elif self.fraud_type == 'document_mismatch':
+            score += 25
+        elif self.fraud_type == 'fake_id':
+            score += 20
+        elif self.fraud_type in ['fan_mismatch', 'fin_mismatch']:
+            score += 15
+        
+        # Adjust based on user history
+        from django.db.models import Count
+        user_attempts = FraudAttempt.objects.filter(user=self.user).count()
+        if user_attempts > 1:
+            score += (user_attempts - 1) * 10
+        
+        # Adjust based on verification stage
+        if self.booking_reference:
+            score += 10  # Higher risk if they tried to book
+        
+        # Adjust based on severity
+        if self.severity == 'high':
+            score += 15
+        elif self.severity == 'critical':
+            score += 25
+        
+        # Cap the score at 100
+        self.risk_score = min(100, score)
+        self.save()
+        return self.risk_score
+    
+    @classmethod
+    def get_fraud_summary(cls):
+        """Get summary of fraud attempts"""
+        from django.db.models import Count
+        summary = {
+            'total': cls.objects.count(),
+            'pending': cls.objects.filter(review_status='pending').count(),
+            'confirmed': cls.objects.filter(review_status='confirmed').count(),
+            'by_type': dict(cls.objects.values('fraud_type').annotate(count=Count('id')).values_list('fraud_type', 'count')),
+            'last_24_hours': cls.objects.filter(detected_at__gte=timezone.now() - timedelta(hours=24)).count(),
+        }
+        return summary
+    
+    def is_recent(self, hours=24):
+        """Check if fraud attempt is recent"""
+        return self.detected_at >= timezone.now() - timedelta(hours=hours)
+    
+    def block_user(self):
+        """Block the user temporarily"""
+        self.is_blocked = True
+        self.requires_review = True
+        self.severity = 'high'
+        self.save()
+        print(f"🚫 User {self.user.email} blocked due to fraud attempt")

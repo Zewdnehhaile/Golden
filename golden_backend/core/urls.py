@@ -1,10 +1,7 @@
-from django.contrib import admin
-from django.urls import path, include
-from core.admin import admin_site  
-# Import the custom admin site
+from django.urls import path
+from . import views
 
 urlpatterns = [
-    path('admin/', admin_site.urls),  # Use custom admin site
-    path('staff/', include('staff_dashboard.urls')),
-    # ... other URLs
+    # Add any template-based core views here if needed
+    # path('', views.home, name='home'),
 ]
