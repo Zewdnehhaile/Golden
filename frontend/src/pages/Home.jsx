@@ -245,12 +245,7 @@ const Home = () => {
       {/* Hero Section */}
       {!hasVisitedBefore && (
         <div className="mb-6 animate-fade-in">
-          <p className="text-lg text-golden-400 font-medium">
-            {language === 'en'
-              ? '✨ Welcome to Golden Bus - Your journey begins here!'
-              : '✨ ወደ ጎልደን አውቶቡስ እንኳን ደህና መጡ - ጉዞዎ እዚህ ይጀምራል!'
-            }
-          </p>
+         
         </div>
       )}
       <section className="relative h-screen flex items-center justify-center">
