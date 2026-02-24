@@ -158,7 +158,7 @@ function App() {
         <Route path="/contact" element={<Layout><Contact /></Layout>} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
-        <Route path="/settings" element={<UserSettings />} />
+         <Route path="/settings" element={<UserSettings />} />
 
         {/* Protected routes */}
         <Route element={<ProtectedRoute allowedRoles={['customer', 'staff', 'admin']} />}>
