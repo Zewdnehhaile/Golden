@@ -27,3 +27,5 @@ venv/
 # Python cache
 __pycache__/
 *.pyc
+golden_backend/staticfiles/
+golden_backend/db.sqlite3
