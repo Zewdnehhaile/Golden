@@ -11,7 +11,7 @@ createRoot(document.getElementById('root')).render(
     <AuthProvider>
       <StripeProvider>
         <TranslationProvider>
-          <Ap p />
+          <App />
         </TranslationProvider>
       </StripeProvider>
     </AuthProvider>

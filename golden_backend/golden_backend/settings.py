@@ -76,20 +76,20 @@ TEMPLATES = [
 WSGI_APPLICATION = 'golden_backend.wsgi.application'
 
 # Database
-#DATABASES = {
- #   'default': {
-  #      'ENGINE': 'django.db.backends.mysql',
-   #     'NAME': 'golden_db',
-    #    'USER': 'root',
-     #   'PASSWORD': '',
-      # 'PORT': '3306',
-       #   'OPTIONS': {
-        #    'init_command': "SET time_zone = '+03:00'", 
-         #   'charset': 'utf8mb4',
-        #},
+DATABASES = {
+  'default': {
+       'ENGINE': 'django.db.backends.mysql',
+       'NAME': 'golden_db',
+      'USER': 'root',
+     'PASSWORD': '',
+   'PORT': '3306',
+     'OPTIONS': {
+      'init_command': "SET time_zone = '+03:00'", 
+     'charset': 'utf8mb4',
+  },
        
-    #}
-#}
+  }
+}
 DATABASES = {
     'default': dj_database_url.config(
         default=os.environ.get('DATABASE_URL')
