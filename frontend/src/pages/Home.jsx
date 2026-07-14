@@ -109,7 +109,7 @@ const Home = () => {
       try {
         setLoadingRoutes(true);
         console.log('🔍 Fetching popular routes from API...');
-        const response = await fetch('http://localhost:8000/api/popular-routes/');
+        const response = await fetch('https://golden-bus-backend.onrender.com/api/popular-routes/');
 
         if (response.ok) {
           const data = await response.json();

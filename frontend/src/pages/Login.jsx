@@ -112,7 +112,7 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
     try {
       console.log("🔧 Sending OTP to:", forgotEmail);
 
-      const res = await fetch('http://localhost:8000/api/send_otp/', {
+      const res = await fetch('https://golden-bus-backend.onrender.com/api/send_otp/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: forgotEmail }),
@@ -144,7 +144,7 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
         newPassword: '***'
       });
 
-      const res = await fetch('http://localhost:8000/api/reset_password/', {
+      const res = await fetch('https://golden-bus-backend.onrender.com/api/reset_password/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -4,7 +4,7 @@ function Tickets() {
   const [tickets, setTickets] = useState([]);
 
   useEffect(() => {
-    fetch("http://localhost:8000/api/tickets/")
+    fetch("https://golden-bus-backend.onrender.com/api/tickets/")
       .then((res) => res.json())
       .then((data) => setTickets(data))
       .catch((err) => console.error(err));

@@ -297,7 +297,7 @@ const Booking = () => {
           }
         });
 
-        const response = await fetch('http://localhost:8000/api/verify-id/', {
+        const response = await fetch('https://golden-bus-backend.onrender.com/api/verify-id/', {
           method: 'POST',
           headers: {
             'Authorization': `Token ${localStorage.getItem('token')}`,
@@ -519,7 +519,7 @@ const Booking = () => {
       console.log('📤 Submitting appeal for:', emailToUse);
 
       // Remove the timeout and connection test - backend IS working
-      const response = await fetch('http://localhost:8000/api/submit-unblock-appeal/', {
+      const response = await fetch('https://golden-bus-backend.onrender.com/api/submit-unblock-appeal/', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -641,7 +641,7 @@ const Booking = () => {
         params.append('passenger_name', passengerInfo.fullName);
       }
 
-      const url = `http://localhost:8000/api/check-id-status/?${params.toString()}`;
+      const url = `https://golden-bus-backend.onrender.com/api/check-id-status/?${params.toString()}`;
 
       const response = await fetch(url, {
         method: 'GET',
@@ -771,7 +771,7 @@ const Booking = () => {
       }
 
       console.log('📤 Sending ID verification request...');
-      const response = await fetch('http://localhost:8000/api/verify-id/', {
+      const response = await fetch('https://golden-bus-backend.onrender.com/api/verify-id/', {
         method: 'POST',
         headers: {
           'Authorization': `Token ${token}`,
@@ -883,7 +883,7 @@ const Booking = () => {
       }
 
       try {
-        const response = await fetch('http://localhost:8000/api/auth/user-status/', {
+        const response = await fetch('https://golden-bus-backend.onrender.com/api/auth/user-status/', {
           method: 'GET',
           headers: {
             'Authorization': `Token ${token}`,
@@ -1182,7 +1182,7 @@ const Booking = () => {
       try {
         console.log(`📡 ========== BOOKING.JSX - START FETCH ==========`);
         console.log(`📡 Booking.jsx: Starting fetch for busId: ${busId}`);
-        console.log(`📡 Booking.jsx: Full URL: http://127.0.0.1:8000/api/schedules/${busId}/`);
+        console.log(`📡 Booking.jsx: Full URL: https://golden-bus-backend.onrender.com/api/schedules/${busId}/`);
         console.log(`📡 Booking.jsx: URL parameters from search:`, {
           from,
           to,
@@ -1195,7 +1195,7 @@ const Booking = () => {
 
         setLoading(true);
 
-        const response = await fetch(`http://127.0.0.1:8000/api/schedules/${busId}/`, {
+        const response = await fetch(`https://golden-bus-backend.onrender.com/api/schedules/${busId}/`, {
           method: 'GET',
           headers: {
             'Accept': 'application/json',
@@ -1305,7 +1305,7 @@ const Booking = () => {
           return;
         }
 
-        const response = await fetch(`http://localhost:8000/api/schedules/${scheduleId}/user-ticket-count/`, {
+        const response = await fetch(`https://golden-bus-backend.onrender.com/api/schedules/${scheduleId}/user-ticket-count/`, {
           method: 'GET',
           headers: {
             'Content-Type': 'application/json',
@@ -1350,7 +1350,7 @@ const Booking = () => {
 
     const fetchUserTicketsFallback = async (scheduleId) => {
       try {
-        const ticketsResponse = await fetch(`http://localhost:8000/api/tickets/?schedule_id=${scheduleId}`, {
+        const ticketsResponse = await fetch(`https://golden-bus-backend.onrender.com/api/tickets/?schedule_id=${scheduleId}`, {
           headers: {
             'Authorization': `Token ${token}`
           }
@@ -1374,7 +1374,7 @@ const Booking = () => {
 
     const fetchFromAllSchedules = async () => {
       try {
-        const response = await fetch('http://127.0.0.1:8000/api/schedules/');
+        const response = await fetch('https://golden-bus-backend.onrender.com/api/schedules/');
         const allSchedules = await response.json();
         const schedule = allSchedules.find(s => s.id === parseInt(busId));
 
@@ -1508,7 +1508,7 @@ const Booking = () => {
       setSeatDebugInfo('');
       console.log(`🔄 Fetching seat data for schedule ${scheduleId}...`);
 
-      const response = await fetch(`http://127.0.0.1:8000/api/schedules/${scheduleId}/seats/`);
+      const response = await fetch(`https://golden-bus-backend.onrender.com/api/schedules/${scheduleId}/seats/`);
 
       if (response.ok) {
         const seatData = await response.json();
@@ -1838,7 +1838,7 @@ const Booking = () => {
 
       console.log("🔍 Checking if backend is reachable...");
       try {
-        const pingResponse = await fetch('http://localhost:8000/', {
+        const pingResponse = await fetch('https://golden-bus-backend.onrender.com/', {
           method: 'GET',
           headers: {
             'Accept': 'application/json',
@@ -1852,7 +1852,7 @@ const Booking = () => {
         return;
       }
 
-      const paymentResponse = await fetch('http://localhost:8000/api/create-booking-payment/', {
+      const paymentResponse = await fetch('https://golden-bus-backend.onrender.com/api/create-booking-payment/', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1924,7 +1924,7 @@ const Booking = () => {
 
   const checkSeatAvailability = async (scheduleId, seatNumbers) => {
     try {
-      const response = await fetch(`http://localhost:8000/api/schedules/${scheduleId}/seats/`);
+      const response = await fetch(`https://golden-bus-backend.onrender.com/api/schedules/${scheduleId}/seats/`);
       if (!response.ok) throw new Error(t('failed_to_fetch_seat_data'));
 
       const data = await response.json();
@@ -1985,7 +1985,7 @@ const Booking = () => {
         ticket_type: ticketType
       });
 
-      const confirmResponse = await fetch('http://localhost:8000/api/confirm-payment/', {
+      const confirmResponse = await fetch('https://golden-bus-backend.onrender.com/api/confirm-payment/', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

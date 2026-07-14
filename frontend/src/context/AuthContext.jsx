@@ -38,7 +38,7 @@ export const AuthProvider = ({ children }) => {
   const login = async (email, password, redirectPath = null) => {
     setIsLoading(true);
     try {
-      const res = await fetch("http://localhost:8000/api/customer_login/", {
+      const res = await fetch("https://golden-bus-backend.onrender.com/api/customer_login/", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -95,7 +95,7 @@ export const AuthProvider = ({ children }) => {
   const register = async (formData) => {
     setIsLoading(true);
     try {
-      const res = await axios.post('http://localhost:8000/api/customer_register/', {
+      const res = await axios.post('https://golden-bus-backend.onrender.com/api/customer_register/', {
         fullName: formData.fullName,
         username: formData.username,
         email: formData.email,
@@ -126,7 +126,7 @@ export const AuthProvider = ({ children }) => {
   // Send OTP for password reset
   const sendOTP = async (email) => {
     try {
-      const res = await axios.post('http://localhost:8000/api/send-otp/', { email });
+      const res = await axios.post('https://golden-bus-backend.onrender.com/api/send-otp/', { email });
       return res.data;
     } catch (err) {
       return err.response?.data || { error: "Failed to send OTP" };
@@ -136,7 +136,7 @@ export const AuthProvider = ({ children }) => {
   // Reset password using OTP
   const resetPassword = async (email, otp, newPassword) => {
     try {
-      const res = await axios.post('http://localhost:8000/api/reset-password/', {
+      const res = await axios.post('https://golden-bus-backend.onrender.com/api/reset-password/', {
         email,
         otp,
         new_password: newPassword,

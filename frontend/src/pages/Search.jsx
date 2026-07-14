@@ -487,7 +487,7 @@ const normalizeCityName = (cityName) => {
   try {
     console.log("🔄 Fetching ALL published schedules...");
     // Add show_past=true to get ALL schedules including past ones
-    const response = await fetch("http://localhost:8000/api/schedules/?published=true&show_past=true", {
+    const response = await fetch("https://golden-bus-backend.onrender.com/api/schedules/?published=true&show_past=true", {
       method: 'GET',
       headers: {
         'Accept': 'application/json',

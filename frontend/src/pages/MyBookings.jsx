@@ -39,7 +39,7 @@ const MyBookings = () => {
 
         console.log("🔍 Fetching bookings with token:", token.substring(0, 10) + '...');
 
-        const response = await fetch('http://localhost:8000/api/my-bookings/', {
+        const response = await fetch('https://golden-bus-backend.onrender.com/api/my-bookings/', {
           headers: {
             'Authorization': `Token ${token}`,
             'Content-Type': 'application/json'
@@ -170,7 +170,7 @@ const MyBookings = () => {
 
     if (window.confirm(t('confirm_cancel_booking'))) {
       try {
-        const response = await fetch(`http://localhost:8000/api/cancel-booking/${bookingId}/`, {
+        const response = await fetch(`https://golden-bus-backend.onrender.com/api/cancel-booking/${bookingId}/`, {
           method: 'POST',
           headers: {
             'Authorization': `Token ${token}`,
@@ -301,7 +301,7 @@ const MyBookings = () => {
     try {
       console.log(`📡 Fetching refund options for ticket ${firstTicket.id}...`);
 
-      const response = await fetch(`http://localhost:8000/api/tickets/${firstTicket.id}/refund-options/`, {
+      const response = await fetch(`https://golden-bus-backend.onrender.com/api/tickets/${firstTicket.id}/refund-options/`, {
         headers: {
           'Authorization': `Token ${token}`,
           'Content-Type': 'application/json'
@@ -428,7 +428,7 @@ const MyBookings = () => {
           idProofType
         });
 
-        response = await fetch('http://localhost:8000/api/request-refund/', {
+        response = await fetch('https://golden-bus-backend.onrender.com/api/request-refund/', {
           method: 'POST',
           headers: {
             'Authorization': `Token ${token}`,
@@ -436,7 +436,7 @@ const MyBookings = () => {
           body: formData
         });
       } else {
-        response = await fetch('http://localhost:8000/api/request-refund/', {
+        response = await fetch('https://golden-bus-backend.onrender.com/api/request-refund/', {
           method: 'POST',
           headers: {
             'Authorization': `Token ${token}`,
@@ -517,7 +517,7 @@ const MyBookings = () => {
         return;
       }
 
-      const response = await fetch('http://localhost:8000/api/my-bookings/', {
+      const response = await fetch('https://golden-bus-backend.onrender.com/api/my-bookings/', {
         headers: {
           'Authorization': `Token ${token}`,
           'Content-Type': 'application/json'
@@ -612,7 +612,7 @@ const MyBookings = () => {
     if (booking.tickets && booking.tickets.length > 0) {
       const ticketId = booking.tickets[0].id;
       try {
-        const response = await fetch(`http://localhost:8000/api/download/ticket/${ticketId}/`, {
+        const response = await fetch(`https://golden-bus-backend.onrender.com/api/download/ticket/${ticketId}/`, {
           headers: {
             'Authorization': `Token ${token}`,
           }
