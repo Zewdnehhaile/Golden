@@ -22,8 +22,8 @@ SECRET_KEY = os.getenv(
     "django-insecure-fx_q43d4!ivyv!-be+l$fxs9#-el$3q0_60q=hopp)vaa*&egw",
 )
 DEBUG = os.getenv("DEBUG", "False").lower() == "true"
-
-DEFAULT_ALLOWED_HOSTS = "localhost,127.0.0.1,golden-frontend-one.vercel.app,.onrender.com,.railway.app"
+DEBUG_PROPAGATE_EXCEPTIONS = True
+DEFAULT_ALLOWED_HOSTS = "localhost,127.0.0.1,golden-frontend-one.vercel.app"
 ALLOWED_HOSTS = [
     host.strip()
     for host in os.getenv("ALLOWED_HOSTS", DEFAULT_ALLOWED_HOSTS).split(",")
