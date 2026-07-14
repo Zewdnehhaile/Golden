@@ -162,8 +162,8 @@ STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "whsec_your_secret_he
 frontend_origins = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
-    "http://localhost:8000",
-    "http://127.0.0.1:8000",
+    "https://golden-bus-backend.onrender.com",
+    "https://golden-bus-backend.onrender.com",
     "https://golden-frontend-one.vercel.app",
 ]
 

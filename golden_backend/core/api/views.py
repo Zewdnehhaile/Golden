@@ -3437,7 +3437,7 @@ Previous notes:
 - Registered: {user.date_joined.strftime('%Y-%m-%d')}
 
 🔍 REVIEW IN ADMIN:
-http://localhost:8000/admin/core/fraudattempt/{latest_fraud.id}/change/
+https://golden-bus-backend.onrender.com/admin/core/fraudattempt/{latest_fraud.id}/change/
 
 ⚠️ Action required: Review appeal and update review_status accordingly.
 """,
