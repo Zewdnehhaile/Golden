@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const BASE_URL = 'http://127.0.0.1:8000/core'; // adjust to your backend core API path
+const BASE_URL = 'https://golden-bus-backend.onrender.com/core/'; // adjust to your backend core API path
 
 // ----- Schedules -----
 export const getSchedules = async () => {

@@ -36,7 +36,7 @@ const UserSettings = () => {
     // Update Name
     const handleNameUpdate = async () => {
         try {
-            const res = await fetch("http://127.0.0.1:8000/api/update_name/", {
+            const res = await fetch("https://golden-bus-backend.onrender.com/api/update_name/", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
