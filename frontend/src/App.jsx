@@ -14,7 +14,8 @@ import UserSettings from "./pages/UserSettings";
 import Contact from './pages/Contact.jsx';
 import { useAuth } from './context/AuthContext.jsx';
 import { useStripeApp } from './context/StripeContext.jsx';
-
+import Staff from './pages/Staff.jsx';
+import Admin from './pages/Admin.jsx';
 // Protected Route Component
 const ProtectedRoute = ({ allowedRoles }) => {
   const { user, isAuthenticated, isLoading } = useAuth();
@@ -158,7 +159,9 @@ function App() {
         <Route path="/contact" element={<Layout><Contact /></Layout>} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
-         <Route path="/settings" element={<UserSettings />} />
+        <Route path="/settings" element={<UserSettings />} />
+        <Route path="/staff" element={<Staff />} />
+        <Route path="/admin" element={<Admin />} />
 
         {/* Protected routes */}
         <Route element={<ProtectedRoute allowedRoles={['customer', 'staff', 'admin']} />}>
