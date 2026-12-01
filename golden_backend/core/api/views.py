@@ -300,7 +300,9 @@ def customer_login(request):
         if email:
             user_record = User.objects.filter(email__iexact=email).order_by('id').first()
         if user_record is None and username_input:
-            user_record = User.objects.filter(username__iexact=username_input).order_by('id').first()
+            user_record = User.objects.filter(
+                Q(username__iexact=username_input) | Q(email__iexact=username_input)
+            ).order_by('id').first()
 
         if user_record is None:
             return JsonResponse({
