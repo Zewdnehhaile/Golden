@@ -10,31 +10,42 @@ from core.models import Schedule, Ticket, Checkin, User, Bus, Route
 from .forms import ScheduleForm
 from .utils.ethiopian_calendar import ethiopian_calendar
 
+def _has_staff_dashboard_access(user):
+    return bool(
+        user
+        and user.is_authenticated
+        and user.is_active
+        and (
+            user.is_superuser
+            or getattr(user, 'user_type', None) in ('staff', 'admin')
+        )
+    )
+
 # Staff permission check
 def staff_required(function):
     def wrapper(request, *args, **kwargs):
-        if not request.user.is_authenticated or getattr(request.user, 'user_type', None) != 'staff':
-            messages.error(request, 'Access denied. Staff login required.')
+        if not _has_staff_dashboard_access(request.user):
+            messages.error(request, 'Access denied. Active staff or admin login required.')
             return redirect('staff_login')
         return function(request, *args, **kwargs)
     return wrapper
 
 # Staff Login
 def staff_login(request):
-    if request.user.is_authenticated and getattr(request.user, 'user_type', None) == 'staff':
+    if _has_staff_dashboard_access(request.user):
         return redirect('staff_home')
     
     if request.method == 'POST':
-        username = request.POST.get('username')
-        password = request.POST.get('password')
+        username = (request.POST.get('username') or '').strip()
+        password = request.POST.get('password') or ''
         user = authenticate(request, username=username, password=password)
         
-        if user is not None and getattr(user, 'user_type', None) == 'staff':
+        if user is not None and _has_staff_dashboard_access(user):
             login(request, user)
             messages.success(request, f'Welcome back, {user.username}!')
             return redirect('staff_home')
         else:
-            messages.error(request, 'Invalid credentials or not a staff account.')
+            messages.error(request, 'Invalid credentials, inactive account, or insufficient staff permissions.')
     
     return render(request, 'staff_dashboard/login.html')
 
@@ -167,6 +178,7 @@ def schedule_add(request):
     
     return render(request, 'staff_dashboard/schedules/add.html', {'form': form})
 # In your views.py
+@staff_required
 def schedule_edit(request, pk):
     schedule = get_object_or_404(Schedule, pk=pk)
     

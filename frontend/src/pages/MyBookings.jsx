@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Calendar, MapPin, Clock, Users, AlertCircle, CheckCircle, XCircle, Download, Eye, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTranslation } from '../utils/TranslationContext';
+import { apiUrl } from '../utils/api';
 
 const MyBookings = () => {
   const { user, token } = useAuth();
@@ -39,7 +40,7 @@ const MyBookings = () => {
 
         console.log("🔍 Fetching bookings with token:", token.substring(0, 10) + '...');
 
-        const response = await fetch('https://golden-bus-backend.onrender.com/api/my-bookings/', {
+        const response = await fetch(apiUrl('/api/my-bookings/'), {
           headers: {
             'Authorization': `Token ${token}`,
             'Content-Type': 'application/json'
@@ -170,7 +171,7 @@ const MyBookings = () => {
 
     if (window.confirm(t('confirm_cancel_booking'))) {
       try {
-        const response = await fetch(`https://golden-bus-backend.onrender.com/api/cancel-booking/${bookingId}/`, {
+        const response = await fetch(apiUrl(`/api/cancel-booking/${bookingId}/`), {
           method: 'POST',
           headers: {
             'Authorization': `Token ${token}`,
@@ -301,7 +302,7 @@ const MyBookings = () => {
     try {
       console.log(`📡 Fetching refund options for ticket ${firstTicket.id}...`);
 
-      const response = await fetch(`https://golden-bus-backend.onrender.com/api/tickets/${firstTicket.id}/refund-options/`, {
+      const response = await fetch(apiUrl(`/api/tickets/${firstTicket.id}/refund-options/`), {
         headers: {
           'Authorization': `Token ${token}`,
           'Content-Type': 'application/json'
@@ -428,7 +429,7 @@ const MyBookings = () => {
           idProofType
         });
 
-        response = await fetch('https://golden-bus-backend.onrender.com/api/request-refund/', {
+        response = await fetch(apiUrl('/api/request-refund/'), {
           method: 'POST',
           headers: {
             'Authorization': `Token ${token}`,
@@ -436,7 +437,7 @@ const MyBookings = () => {
           body: formData
         });
       } else {
-        response = await fetch('https://golden-bus-backend.onrender.com/api/request-refund/', {
+        response = await fetch(apiUrl('/api/request-refund/'), {
           method: 'POST',
           headers: {
             'Authorization': `Token ${token}`,
@@ -517,7 +518,7 @@ const MyBookings = () => {
         return;
       }
 
-      const response = await fetch('https://golden-bus-backend.onrender.com/api/my-bookings/', {
+      const response = await fetch(apiUrl('/api/my-bookings/'), {
         headers: {
           'Authorization': `Token ${token}`,
           'Content-Type': 'application/json'
@@ -612,7 +613,7 @@ const MyBookings = () => {
     if (booking.tickets && booking.tickets.length > 0) {
       const ticketId = booking.tickets[0].id;
       try {
-        const response = await fetch(`https://golden-bus-backend.onrender.com/api/download/ticket/${ticketId}/`, {
+        const response = await fetch(apiUrl(`/api/download/ticket/${ticketId}/`), {
           headers: {
             'Authorization': `Token ${token}`,
           }

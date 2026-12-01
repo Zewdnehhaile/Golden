@@ -15,31 +15,42 @@ from django.core.mail import send_mail
 from staff_dashboard.forms import ManualScheduleRefundForm
 # Initialize Stripe
 stripe.api_key = settings.STRIPE_SECRET_KEY
+def _has_staff_dashboard_access(user):
+    return bool(
+        user
+        and user.is_authenticated
+        and user.is_active
+        and (
+            user.is_superuser
+            or getattr(user, 'user_type', None) in ('staff', 'admin')
+        )
+    )
+
 # Decorator to check for staff user
 def staff_required(function):
     def wrapper(request, *args, **kwargs):
-        if not request.user.is_authenticated or request.user.user_type != 'staff':
-            messages.error(request, 'Access denied. Staff login required.')
+        if not _has_staff_dashboard_access(request.user):
+            messages.error(request, 'Access denied. Active staff or admin login required.')
             return redirect('staff_login')
         return function(request, *args, **kwargs)
     return wrapper
 
 # Staff Login
 def staff_login(request):
-    if request.user.is_authenticated and request.user.user_type == 'staff':
+    if _has_staff_dashboard_access(request.user):
         return redirect('staff_home')
     
     if request.method == 'POST':
-        username = request.POST.get('username')
-        password = request.POST.get('password')
+        username = (request.POST.get('username') or '').strip()
+        password = request.POST.get('password') or ''
         user = authenticate(request, username=username, password=password)
         
-        if user is not None and user.user_type == 'staff':
+        if user is not None and _has_staff_dashboard_access(user):
             login(request, user)
             messages.success(request, f'Welcome back, {user.username}!')
             return redirect('staff_home')
         else:
-            messages.error(request, 'Invalid credentials or not a staff account.')
+            messages.error(request, 'Invalid credentials, inactive account, or insufficient staff permissions.')
     
     return render(request, 'staff_dashboard/login.html')
 

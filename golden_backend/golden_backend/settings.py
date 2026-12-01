@@ -17,13 +17,22 @@ for env_file in (BASE_DIR / ".env", BASE_DIR / ".env.txt"):
     load_dotenv(env_file, override=False)
 
 
-SECRET_KEY = os.getenv(
-    "SECRET_KEY",
-    "django-insecure-fx_q43d4!ivyv!-be+l$fxs9#-el$3q0_60q=hopp)vaa*&egw",
-)
+import secrets as _secrets
+
 DEBUG = os.getenv("DEBUG", "False").lower() == "true"
-DEBUG_PROPAGATE_EXCEPTIONS = True
-DEFAULT_ALLOWED_HOSTS = "localhost,127.0.0.1,golden-frontend-one.vercel.app"
+DEBUG_PROPAGATE_EXCEPTIONS = DEBUG
+
+_env_secret_key = os.getenv("SECRET_KEY", "").strip()
+if _env_secret_key:
+    SECRET_KEY = _env_secret_key
+elif DEBUG:
+    SECRET_KEY = "dev-only-" + _secrets.token_urlsafe(32)
+else:
+    # Ephemeral fallback prevents boot crash if SECRET_KEY is missing during management checks;
+    # set SECRET_KEY in environment variables for persistent production sessions.
+    SECRET_KEY = _secrets.token_urlsafe(48)
+
+DEFAULT_ALLOWED_HOSTS = "localhost,127.0.0.1,golden-frontend-one.vercel.app,golden-bus-backend.onrender.com"
 ALLOWED_HOSTS = [
     host.strip()
     for host in os.getenv("ALLOWED_HOSTS", DEFAULT_ALLOWED_HOSTS).split(",")
@@ -140,35 +149,57 @@ STATICFILES_DIRS = [
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STORAGES = {
     "staticfiles": {
-        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+        "BACKEND": (
+            "whitenoise.storage.CompressedManifestStaticFilesStorage"
+            if (STATIC_ROOT / "staticfiles.json").exists()
+            else "whitenoise.storage.CompressedStaticFilesStorage"
+        ),
     },
 }
+WHITENOISE_MANIFEST_STRICT = False
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 AUTH_USER_MODEL = "core.User"
+AUTHENTICATION_BACKENDS = [
+    "core.backends.EmailOrUsernameModelBackend",
+]
 
 # ========== THIRD PARTY CONFIGURATIONS ==========
 
-STRIPE_PUBLISHABLE_KEY = os.getenv(
-    "STRIPE_PUBLISHABLE_KEY",
-    "pk_test_51SXc6sRySvnbq0OE8KD8ClmGXVq57YZZtsxddyllr8meFDZjjh2JWBjgdAJQ3UIHO3yfkeCOanLA9HKXUsa1UMbA00Cihu5ePO",
-)
-STRIPE_SECRET_KEY = os.getenv(
-    "STRIPE_SECRET_KEY",
-    "sk_test_51SXc6sRySvnbq0OE0J0HJELGb9tmANg9oQ5DQkSy2cYWC7sgH5izN3FU6PAaT7o5mHRk1RaszJ7AFPfY3IIJi1nj00MVYGQSSb",
-)
-STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "whsec_your_secret_here")
+STRIPE_PUBLISHABLE_KEY = os.getenv("STRIPE_PUBLISHABLE_KEY", "")
+STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY", "")
+STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "")
 
-frontend_origins = [
+_default_origins = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "https://golden-bus-backend.onrender.com",
-    "https://golden-bus-backend.onrender.com",
     "https://golden-frontend-one.vercel.app",
 ]
+_app_url = os.getenv("APP_URL", "").strip().rstrip("/")
+if _app_url and _app_url not in _default_origins:
+    _default_origins.append(_app_url)
+
+_extra_origins = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+frontend_origins = list(dict.fromkeys(_default_origins + _extra_origins))
 
 CORS_ALLOWED_ORIGINS = frontend_origins
 CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_HEADERS = [
+    "accept",
+    "authorization",
+    "content-type",
+    "origin",
+    "user-agent",
+    "x-csrftoken",
+    "x-requested-with",
+]
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
@@ -179,18 +210,18 @@ REST_FRAMEWORK = {
 
 CRISPY_ALLOWED_TEMPLATE_PACKS = "bootstrap5"
 CRISPY_TEMPLATE_PACK = "bootstrap5"
-# In settings.py, replace your email config with:
-if os.getenv('RENDER'):
-    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
-    EMAIL_HOST = 'smtp.gmail.com'
-    EMAIL_PORT = 465  # Use SSL port instead of TLS
+
+if os.getenv("RENDER"):
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    EMAIL_HOST = "smtp.gmail.com"
+    EMAIL_PORT = 465
     EMAIL_USE_SSL = True
     EMAIL_USE_TLS = False
     EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER")
     EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD")
 else:
-    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
-    EMAIL_HOST = 'smtp.gmail.com'
+    EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend")
+    EMAIL_HOST = "smtp.gmail.com"
     EMAIL_PORT = 587
     EMAIL_USE_TLS = True
     EMAIL_USE_SSL = False
@@ -198,17 +229,22 @@ else:
     EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD")
 
 DEFAULT_FROM_EMAIL = os.getenv("EMAIL_HOST_USER", "busgolden00@gmail.com")
-SESSION_COOKIE_SAMESITE = "Lax"
+SESSION_COOKIE_SAMESITE = os.getenv("SESSION_COOKIE_SAMESITE", "Lax")
 SESSION_COOKIE_SECURE = not DEBUG
 SESSION_COOKIE_HTTPONLY = True
-SESSION_COOKIE_AGE = 600
+SESSION_COOKIE_AGE = int(os.getenv("SESSION_COOKIE_AGE", "86400"))
 SESSION_SAVE_EVERY_REQUEST = True
 SESSION_COOKIE_DOMAIN = None
 
-CSRF_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = os.getenv("CSRF_COOKIE_SAMESITE", "Lax")
 CSRF_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_HTTPONLY = False
-CSRF_TRUSTED_ORIGINS = frontend_origins
+_extra_csrf = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+CSRF_TRUSTED_ORIGINS = list(dict.fromkeys(frontend_origins + _extra_csrf))
 
 LOGIN_URL = "/staff/login/"
 LOGIN_REDIRECT_URL = "/staff/"

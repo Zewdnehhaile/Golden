@@ -1,446 +1,519 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { Mail, Lock, Bus, Eye, EyeOff } from 'lucide-react';
-import { useAuth } from '../context/AuthContext.jsx';
-import { useTranslation } from '../utils/TranslationContext';
+import React, { useEffect, useState, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  LayoutDashboard,
+  Calendar,
+  Ticket,
+  RefreshCw,
+  CheckCircle,
+  Plus,
+  Trash2,
+  Shield,
+  Search,
+  ExternalLink,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { apiFetch, BACKEND_PORTAL_URL } from '../utils/api';
 
-const StaffLogin = ({ onClose, openRegister, redirectTo = '/' }) => {
-  const [emailError, setEmailError] = useState('');
-  const [passwordError, setPasswordError] = useState('');
-  const { t } = useTranslation();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [showSuccessMessage, setShowSuccessMessage] = useState(false);
-  const { user, login, isAuthenticated, isLoading } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
+const Staff = () => {
+  const { user, isAdmin } = useAuth();
+  const [activeTab, setActiveTab] = useState('schedules');
+  const [stats, setStats] = useState({});
+  const [buses, setBuses] = useState([]);
+  const [routes, setRoutes] = useState([]);
+  const [schedules, setSchedules] = useState([]);
+  const [tickets, setTickets] = useState([]);
+  const [refunds, setRefunds] = useState([]);
+  const [ticketFilter, setTicketFilter] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState({ text: '', type: '' });
 
-  const from = location.state?.from?.pathname + location.state?.from?.search || redirectTo;
+  const [newSchedule, setNewSchedule] = useState({
+    bus_id: '',
+    route_id: '',
+    departure_time: '',
+    arrival_time: '',
+    price: '',
+    is_published: true,
+  });
 
-  const [showForgot, setShowForgot] = useState(false);
-  const [forgotEmail, setForgotEmail] = useState('');
-  const [otp, setOtp] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [forgotStep, setForgotStep] = useState(1);
-  const [forgotMessage, setForgotMessage] = useState('');
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const validateEmail = (email) => {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!email) return t('email_required');
-    if (!emailRegex.test(email)) return t('valid_email_required');
-    return '';
+  const notify = (text, type = 'success') => {
+    setMessage({ text, type });
+    setTimeout(() => setMessage({ text: '', type: '' }), 4000);
   };
 
-  const validatePassword = (password) => {
-    if (!password) return t('password_required');
-    return '';
-  };
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-
-    // Clear previous errors
-    setEmailError('');
-    setPasswordError('');
-    setError('');
-
-    // Validate fields separately
-    const emailValidation = validateEmail(email);
-    const passwordValidation = validatePassword(password);
-
-    if (emailValidation || passwordValidation) {
-      // Set specific errors
-      if (emailValidation) setEmailError(emailValidation);
-      if (passwordValidation) setPasswordError(passwordValidation);
-      return;
-    }
-
+  const loadStaffData = useCallback(async () => {
     setLoading(true);
-
     try {
-      let redirectPath = redirectTo || '/';
+      const [overviewRes, schedRes, ticketsRes, refundsRes] = await Promise.all([
+        apiFetch('/api/staff/overview/'),
+        apiFetch('/api/staff/schedules/'),
+        apiFetch('/api/staff/tickets/'),
+        apiFetch('/api/staff/refunds/'),
+      ]);
 
-      const result = await login(email, password, redirectPath);
+      const [overviewData, schedData, ticketsData, refundsData] = await Promise.all([
+        overviewRes.json(),
+        schedRes.json(),
+        ticketsRes.json(),
+        refundsRes.json(),
+      ]);
 
-      if (result?.error) {
-        // Check for specific backend error messages
-        const errorMsg = result.error.toLowerCase();
-
-        if (errorMsg.includes('email not found')) {
-          setEmailError(t('email_not_found'));
-        } else if (errorMsg.includes('invalid password') || errorMsg.includes('incorrect password')) {
-          setPasswordError(t('invalid_password'));
-        } else if (errorMsg.includes('invalid credentials')) {
-          setError(t('invalid_credentials'));
-        } else {
-          setError(`${t('login_failed')}: ${result.error}`);
-        }
-        setLoading(false);
-        return;
+      if (overviewRes.ok && overviewData.success) {
+        setStats(overviewData.stats || {});
+        setBuses(overviewData.buses || []);
+        setRoutes(overviewData.routes || []);
+      } else {
+        notify(overviewData.message || 'Failed to load staff overview.', 'error');
       }
 
-      console.log("🔑 LOGIN: Login successful!");
-      setShowSuccessMessage(true);
-
-      setTimeout(() => {
-        onClose();
-        if (redirectPath && redirectPath !== '/') {
-          navigate(redirectPath, { replace: true });
-          localStorage.removeItem('loginRedirect');
-          sessionStorage.removeItem('loginRedirect');
-        } else {
-          navigate('/', { replace: true });
-        }
-      }, 3000);
-
-    } catch (error) {
-      console.error("🔑 LOGIN: Unexpected login error:", error);
-      setError(`${t('unexpected_error')}: ${error.message}`);
+      if (schedRes.ok && schedData.success) {
+        setSchedules(schedData.schedules || []);
+      }
+      if (ticketsRes.ok && ticketsData.success) {
+        setTickets(ticketsData.tickets || []);
+      }
+      if (refundsRes.ok && refundsData.success) {
+        setRefunds(refundsData.refunds || []);
+      }
+    } catch (err) {
+      notify(`Unable to load staff operations: ${err.message}`, 'error');
+    } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    console.log("Auth state - isAuthenticated:", isAuthenticated);
-    console.log("Auth state - user:", user);
-    console.log("Auth state - isLoading:", isLoading);
-  }, [isAuthenticated, user, isLoading]);
+    loadStaffData();
+  }, [loadStaffData]);
 
-  const handleSendOtp = async () => {
+  const handleCreateSchedule = async (e) => {
+    e.preventDefault();
     try {
-      console.log("🔧 Sending OTP to:", forgotEmail);
-
-      const res = await fetch('https://golden-bus-backend.onrender.com/api/send_otp/', {
+      const res = await apiFetch('/api/staff/schedules/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: forgotEmail }),
-        credentials: 'include',
+        body: JSON.stringify(newSchedule),
       });
-
-      console.log("🔧 OTP Response status:", res.status);
-
       const data = await res.json();
-      console.log("🔧 OTP Response data:", data);
-
-      if (res.ok) {
-        setForgotMessage(t('otp_sent'));
-        setForgotStep(2);
+      if (res.ok && data.success) {
+        notify(data.message || 'Schedule created.');
+        setNewSchedule({
+          bus_id: '',
+          route_id: '',
+          departure_time: '',
+          arrival_time: '',
+          price: '',
+          is_published: true,
+        });
+        await loadStaffData();
       } else {
-        setForgotMessage(data.message || data.error || t('something_went_wrong'));
+        notify(data.message || 'Failed to create schedule.', 'error');
       }
-    } catch (error) {
-      console.error("🔧 OTP Send error:", error);
-      setForgotMessage(`${t('error')}: ${error.message}. ${t('check_backend')}`);
+    } catch (err) {
+      notify(`Network error: ${err.message}`, 'error');
     }
   };
 
-  const handleResetPassword = async () => {
+  const handleTogglePublish = async (schedule) => {
     try {
-      console.log("🔧 Resetting password with:", {
-        email: forgotEmail,
-        otp: otp,
-        newPassword: '***'
+      const res = await apiFetch(`/api/staff/schedules/${schedule.id}/`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_published: !schedule.is_published }),
       });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        notify(schedule.is_published ? 'Schedule unpublished.' : 'Schedule published.');
+        await loadStaffData();
+      } else {
+        notify(data.message || 'Failed to update schedule.', 'error');
+      }
+    } catch (err) {
+      notify(`Network error: ${err.message}`, 'error');
+    }
+  };
 
-      const res = await fetch('https://golden-bus-backend.onrender.com/api/reset_password/', {
+  const handleDeleteSchedule = async (scheduleId) => {
+    try {
+      const res = await apiFetch(`/api/staff/schedules/${scheduleId}/`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        notify('Schedule deleted.');
+        await loadStaffData();
+      } else {
+        notify(data.message || 'Failed to delete schedule.', 'error');
+      }
+    } catch (err) {
+      notify(`Network error: ${err.message}`, 'error');
+    }
+  };
+
+  const handleCheckIn = async (ticketId) => {
+    try {
+      const res = await apiFetch('/api/staff/checkin/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: forgotEmail,
-          otp: otp,
-          new_password: newPassword
-        }),
-        credentials: 'include'
+        body: JSON.stringify({ ticket_id: ticketId }),
       });
-
-      console.log("🔧 Reset response status:", res.status);
-
-      const responseText = await res.text();
-      console.log("🔧 Reset response text:", responseText);
-
-      let data;
-      try {
-        data = JSON.parse(responseText);
-        console.log("🔧 Reset response data:", data);
-      } catch (parseError) {
-        console.error("🔧 Failed to parse JSON:", parseError);
-        setForgotMessage(t('invalid_server_response'));
-        return;
-      }
-
+      const data = await res.json();
       if (res.ok && data.success) {
-        setForgotMessage(t('password_reset_success'));
-        setTimeout(() => {
-          setShowForgot(false);
-          setForgotStep(1);
-          setForgotEmail('');
-          setOtp('');
-          setNewPassword('');
-        }, 2500);
+        notify(data.message);
+        await loadStaffData();
       } else {
-        setForgotMessage(data.message || data.error || t('something_went_wrong'));
-
-        if (data.message && data.message.includes('No OTP requested or OTP expired')) {
-          setOtp('');
-        }
+        notify(data.message || 'Check-in failed.', 'error');
       }
-    } catch {
-      console.error("🔧 Network error in reset password");
-      setForgotMessage(t('network_error_check_server'));
+    } catch (err) {
+      notify(`Network error: ${err.message}`, 'error');
     }
   };
+
+  const filteredTickets = tickets.filter((t) => {
+    if (!ticketFilter.trim()) return true;
+    const q = ticketFilter.toLowerCase();
+    return (
+      t.booking_reference?.toLowerCase().includes(q) ||
+      t.customer_name?.toLowerCase().includes(q) ||
+      t.customer_email?.toLowerCase().includes(q) ||
+      t.route?.toLowerCase().includes(q)
+    );
+  });
 
   return (
-    <div className="min-h-screen bg-black flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-md w-full space-y-8">
-        <div className="text-center mb-10">
-          <div className="flex justify-center items-center space-x-3 mb-4">
-            <div className="p-3 bg-gradient-to-br from-golden-300 to-yellow-200 rounded-full shadow-sm">
-              <Bus className="h-10 w-10 text-golden-700" />
+    <div className="min-h-screen bg-black text-white py-10 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto space-y-8">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-golden-700 pb-6">
+          <div className="flex items-center space-x-3">
+            <div className="p-3 rounded-xl bg-golden-600/20 border border-golden-600">
+              <LayoutDashboard className="h-7 w-7 text-golden-500" />
             </div>
-            <h1 className="text-3xl font-bold">
-              <span className="text-golden-600">{t('login')}</span>
-              <span className="text-golden-500"> • {t('golden_bus')}</span>
-            </h1>
-          </div>
-          <div className="h-px w-32 bg-gradient-to-r from-transparent via-golden-300 to-transparent mx-auto mb-3"></div>
-          <p className="text-gray-700 font-medium text-base">
-            {t('enter_email_password')}
-          </p>
-        </div>
-
-        {showSuccessMessage && (
-          <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50">
-            <div className="bg-gray-900 p-8 rounded-2xl border border-golden-500 max-w-md w-full mx-4">
-              <div className="text-center">
-                <div className="w-16 h-16 bg-green-900 rounded-full flex items-center justify-center mx-auto mb-4">
-                  <svg className="w-8 h-8 text-green-500" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                  </svg>
-                </div>
-                <h3 className="text-2xl font-bold text-white mb-2">{t('welcome')}!</h3>
-                <p className="text-golden-400 text-lg mb-4">
-                  {t('hello')}, {user?.first_name || user?.username || t('user')}!
-                </p>
-                <p className="text-gray-300 mb-6">
-                  {t('login_success_redirecting')}
-                </p>
-                <div className="w-full bg-gray-700 rounded-full h-2">
-                  <div className="bg-golden-500 h-2 rounded-full animate-pulse"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
-          {error && (
-            <div className="bg-red-900/50 border border-red-700 text-red-300 px-4 py-3 rounded-lg">
-              {error}
-            </div>
-          )}
-
-          <div className="space-y-4">
-            <div className="relative">
-              <Mail className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
-              <input
-                type="email"
-                placeholder={t('email')}
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setEmailError(''); // Clear email error when user types
-                }}
-                onBlur={() => {
-                  if (email) setEmailError(validateEmail(email));
-                }}
-                required
-                className="w-full pl-10 py-3 rounded-lg bg-gray-900 text-white border border-gray-700"
-              />
-              {emailError && (
-                <p className="text-red-400 text-sm mt-1">{emailError}</p>
-              )}
-            </div>
-
-            <div className="relative">
-              <Lock className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                placeholder={t('password')}
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  setPasswordError(''); // Clear password error when user types
-                }}
-                onBlur={() => {
-                  if (password) setPasswordError(validatePassword(password));
-                }}
-                required
-                className="w-full pl-10 pr-10 py-3 rounded-lg bg-gray-900 text-white border border-gray-700"
-              />
-              {passwordError && (
-                <p className="text-red-400 text-sm mt-1">{passwordError}</p>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-3 text-gray-400"
-              >
-                {showPassword ? <EyeOff /> : <Eye />}
-              </button>
-
-              <p className="text-right text-sm text-gray-400 mt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowForgot(true)}
-                  className="text-golden-500 hover:underline"
-                >
-                  {t('forgot_password')}?
-                </button>
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-bold text-golden-500">Staff Operations Dashboard</h1>
+              <p className="text-sm text-gray-400">
+                Operator: {user?.fullName || user?.username} ({user?.email})
               </p>
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 bg-golden-600 rounded-lg text-black"
-          >
-            {loading ? t('loading') + '...' : t('sign_in')}
-          </button>
-
-          <p className="text-center text-gray-400">
-            {t('dont_have_account')}{' '}
-            <button
-              type="button"
-              onClick={openRegister}
-              className="text-golden-500 underline ml-1"
-            >
-              {t('register')}
-            </button>
-          </p>
-        </form>
-      </div>
-
-      {showForgot && (
-        <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50">
-          <div className="relative bg-gray-900 p-6 rounded-xl shadow-xl w-full max-w-md border border-golden-600 max-h-[90vh] overflow-y-auto">
-            <button
-              onClick={() => {
-                setShowForgot(false);
-                setForgotStep(1);
-                setForgotMessage('');
-              }}
-              className="absolute top-3 right-3 text-gray-400 hover:text-golden-400 text-xl"
-            >
-              ✕
-            </button>
-
-            {forgotStep === 1 && (
-              <div className="space-y-4">
-                <h2 className="text-xl font-bold text-white">{t('forgot_password')}</h2>
-                <input
-                  type="email"
-                  placeholder={t('enter_your_email')}
-                  value={forgotEmail}
-                  onChange={(e) => setForgotEmail(e.target.value)}
-                  className="w-full pl-3 py-2 rounded-lg bg-gray-800 text-white border border-gray-700"
-                />
-                <button
-                  onClick={handleSendOtp}
-                  className="w-full py-2 bg-golden-600 text-black rounded-lg"
-                >
-                  {t('send_otp')}
-                </button>
-                {forgotMessage && (
-                  <div className="mt-2">
-                    <p className={`${forgotMessage.includes(t('otp_sent')) ? 'text-green-500' : 'text-red-500'}`}>
-                      {forgotMessage}
-                    </p>
-                  </div>
-                )}
-              </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {isAdmin && (
+              <Link
+                to="/admin"
+                className="inline-flex items-center space-x-2 px-4 py-2 rounded-lg bg-gray-900 border border-golden-600 text-golden-400 hover:bg-gray-800 text-sm font-medium"
+              >
+                <Shield className="h-4 w-4" />
+                <span>Admin Panel</span>
+              </Link>
             )}
+            <a
+              href={`${BACKEND_PORTAL_URL}/staff/`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center space-x-2 px-4 py-2 rounded-lg bg-gray-900 border border-gray-700 text-gray-200 hover:border-golden-500 text-sm font-medium"
+            >
+              <ExternalLink className="h-4 w-4" />
+              <span>Django Staff Portal</span>
+            </a>
+            <button
+              onClick={loadStaffData}
+              className="inline-flex items-center space-x-2 px-4 py-2 rounded-lg bg-golden-600 hover:bg-golden-500 text-black text-sm font-semibold"
+            >
+              <RefreshCw className="h-4 w-4" />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
 
-            {forgotStep === 2 && (
-              <div className="space-y-4">
-                <h2 className="text-xl font-bold text-white">{t('reset_password')}</h2>
-                <p className="text-gray-400 text-sm">{t('otp_sent_to')}: {forgotEmail}</p>
+        {message.text && (
+          <div
+            className={`px-4 py-3 rounded-lg border ${
+              message.type === 'error'
+                ? 'bg-red-900/40 border-red-600 text-red-200'
+                : 'bg-green-900/40 border-green-600 text-green-200'
+            }`}
+          >
+            {message.text}
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-gray-900 border border-golden-700/60 rounded-xl p-4">
+            <p className="text-xs text-gray-400 uppercase">Published Schedules</p>
+            <p className="text-2xl font-bold text-golden-500 mt-1">{stats.published_schedules ?? 0}</p>
+          </div>
+          <div className="bg-gray-900 border border-golden-700/60 rounded-xl p-4">
+            <p className="text-xs text-gray-400 uppercase">Total Tickets</p>
+            <p className="text-2xl font-bold text-white mt-1">{stats.total_tickets ?? 0}</p>
+          </div>
+          <div className="bg-gray-900 border border-golden-700/60 rounded-xl p-4">
+            <p className="text-xs text-gray-400 uppercase">Checked-In</p>
+            <p className="text-2xl font-bold text-green-400 mt-1">{stats.total_checkins ?? 0}</p>
+          </div>
+          <div className="bg-gray-900 border border-golden-700/60 rounded-xl p-4">
+            <p className="text-xs text-gray-400 uppercase">Pending Refunds</p>
+            <p className="text-2xl font-bold text-amber-400 mt-1">{stats.pending_refunds ?? 0}</p>
+          </div>
+        </div>
+
+        <div className="flex space-x-2 border-b border-gray-800 pb-2">
+          <button
+            onClick={() => setActiveTab('schedules')}
+            className={`px-4 py-2 rounded-lg text-sm font-medium ${
+              activeTab === 'schedules' ? 'bg-golden-600 text-black' : 'bg-gray-900 text-gray-300 hover:bg-gray-800'
+            }`}
+          >
+            <Calendar className="h-4 w-4 inline mr-1.5" /> Schedules
+          </button>
+          <button
+            onClick={() => setActiveTab('checkin')}
+            className={`px-4 py-2 rounded-lg text-sm font-medium ${
+              activeTab === 'checkin' ? 'bg-golden-600 text-black' : 'bg-gray-900 text-gray-300 hover:bg-gray-800'
+            }`}
+          >
+            <Ticket className="h-4 w-4 inline mr-1.5" /> Tickets & Check-In
+          </button>
+          <button
+            onClick={() => setActiveTab('refunds')}
+            className={`px-4 py-2 rounded-lg text-sm font-medium ${
+              activeTab === 'refunds' ? 'bg-golden-600 text-black' : 'bg-gray-900 text-gray-300 hover:bg-gray-800'
+            }`}
+          >
+            Refund Requests ({refunds.length})
+          </button>
+        </div>
+
+        {loading ? (
+          <p className="text-gray-400">Loading staff dashboard...</p>
+        ) : activeTab === 'schedules' ? (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <form
+              onSubmit={handleCreateSchedule}
+              className="bg-gray-900 border border-golden-700/60 rounded-xl p-6 space-y-3 h-fit"
+            >
+              <h2 className="text-lg font-semibold text-white flex items-center">
+                <Plus className="h-5 w-5 text-golden-500 mr-2" /> Add Schedule
+              </h2>
+              <select
+                required
+                value={newSchedule.bus_id}
+                onChange={(e) => setNewSchedule({ ...newSchedule, bus_id: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white text-sm"
+              >
+                <option value="">Select Bus</option>
+                {buses.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.plate_number} ({b.bus_type}, {b.capacity} seats)
+                  </option>
+                ))}
+              </select>
+              <select
+                required
+                value={newSchedule.route_id}
+                onChange={(e) => setNewSchedule({ ...newSchedule, route_id: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white text-sm"
+              >
+                <option value="">Select Route</option>
+                {routes.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.departure} → {r.destination}
+                  </option>
+                ))}
+              </select>
+              <label className="block text-xs text-gray-400">Departure Time</label>
+              <input
+                type="datetime-local"
+                required
+                value={newSchedule.departure_time}
+                onChange={(e) => setNewSchedule({ ...newSchedule, departure_time: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white text-sm"
+              />
+              <label className="block text-xs text-gray-400">Arrival Time</label>
+              <input
+                type="datetime-local"
+                required
+                value={newSchedule.arrival_time}
+                onChange={(e) => setNewSchedule({ ...newSchedule, arrival_time: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white text-sm"
+              />
+              <input
+                type="number"
+                required
+                min="1"
+                step="0.01"
+                placeholder="Price (ETB)"
+                value={newSchedule.price}
+                onChange={(e) => setNewSchedule({ ...newSchedule, price: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white text-sm"
+              />
+              <label className="flex items-center space-x-2 text-sm text-gray-300">
+                <input
+                  type="checkbox"
+                  checked={newSchedule.is_published}
+                  onChange={(e) => setNewSchedule({ ...newSchedule, is_published: e.target.checked })}
+                />
+                <span>Publish immediately to customers</span>
+              </label>
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-lg bg-golden-600 hover:bg-golden-500 text-black font-semibold text-sm"
+              >
+                Create Schedule
+              </button>
+            </form>
+
+            <div className="lg:col-span-2 bg-gray-900 border border-golden-700/60 rounded-xl p-6 overflow-x-auto">
+              <h2 className="text-lg font-semibold text-white mb-4">Schedules ({schedules.length})</h2>
+              {schedules.length === 0 ? (
+                <p className="text-gray-400 text-sm">No schedules created yet.</p>
+              ) : (
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-800 text-gray-400">
+                      <th className="py-2 pr-3">Route</th>
+                      <th className="py-2 pr-3">Bus</th>
+                      <th className="py-2 pr-3">Departure</th>
+                      <th className="py-2 pr-3">Price</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-800">
+                    {schedules.map((s) => (
+                      <tr key={s.id}>
+                        <td className="py-3 pr-3 font-medium text-white">{s.route}</td>
+                        <td className="py-3 pr-3 text-gray-300">{s.bus}</td>
+                        <td className="py-3 pr-3 text-gray-300">
+                          {new Date(s.departure_time).toLocaleString()}
+                        </td>
+                        <td className="py-3 pr-3 text-golden-400">{s.price} ETB</td>
+                        <td className="py-3 pr-3">
+                          <span className={s.is_published ? 'text-green-400' : 'text-gray-400'}>
+                            {s.is_published ? 'Published' : 'Draft'}
+                          </span>
+                        </td>
+                        <td className="py-3 text-right space-x-2">
+                          <button
+                            onClick={() => handleTogglePublish(s)}
+                            className="px-2.5 py-1 rounded bg-gray-800 hover:bg-gray-700 text-xs text-golden-400"
+                          >
+                            {s.is_published ? 'Unpublish' : 'Publish'}
+                          </button>
+                          <button
+                            onClick={() => handleDeleteSchedule(s.id)}
+                            className="p-1.5 rounded bg-red-900/40 hover:bg-red-800 text-red-300"
+                            title="Delete schedule"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        ) : activeTab === 'checkin' ? (
+          <div className="bg-gray-900 border border-golden-700/60 rounded-xl p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <h2 className="text-lg font-semibold text-white">Passenger Tickets & Check-In</h2>
+              <div className="relative w-full sm:w-72">
+                <Search className="h-4 w-4 text-gray-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  placeholder={t('enter_otp')}
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
-                  className="w-full pl-3 py-2 rounded-lg bg-gray-800 text-white border border-gray-700"
+                  value={ticketFilter}
+                  onChange={(e) => setTicketFilter(e.target.value)}
+                  placeholder="Search ref, email, route..."
+                  className="w-full pl-9 pr-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-sm text-white"
                 />
-                <div className="relative">
-                  <input
-                    type={showNewPassword ? 'text' : 'password'}
-                    placeholder={t('new_password')}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full pl-3 pr-10 py-2 rounded-lg bg-gray-800 text-white border border-gray-700"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPassword(!showNewPassword)}
-                    className="absolute right-3 top-2 text-gray-400"
-                  >
-                    {showNewPassword ? <EyeOff /> : <Eye />}
-                  </button>
-                </div>
-                <button
-                  onClick={handleResetPassword}
-                  className="w-full py-2 bg-golden-600 text-black rounded-lg font-medium"
-                >
-                  {t('reset_password')}
-                </button>
+              </div>
+            </div>
 
-                {forgotMessage && (
-                  <div className={`p-3 rounded-lg ${forgotMessage.includes(t('password_reset_success')) ? 'bg-green-900/30 text-green-400' : 'bg-red-900/30 text-red-400'}`}>
-                    <p className="text-center">{forgotMessage}</p>
-
-                    {forgotMessage.includes('No OTP requested or OTP expired') && (
-                      <div className="flex justify-center mt-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setForgotStep(1);
-                            setOtp('');
-                            setForgotMessage('');
-                          }}
-                          className="px-4 py-2 bg-golden-700 hover:bg-golden-600 text-white rounded-lg font-medium transition-colors"
-                        >
-                          {t('request_new_otp')}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {!forgotMessage && (
-                  <div className="text-center pt-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForgotStep(1);
-                        setForgotMessage('');
-                      }}
-                      className="text-golden-500 hover:text-golden-400 hover:underline text-sm"
-                    >
-                      {t('didnt_receive_otp_resend')}
-                    </button>
-                  </div>
-                )}
+            {filteredTickets.length === 0 ? (
+              <p className="text-gray-400 text-sm">No matching tickets found.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-800 text-gray-400">
+                      <th className="py-2 pr-3">Ref</th>
+                      <th className="py-2 pr-3">Passenger</th>
+                      <th className="py-2 pr-3">Route</th>
+                      <th className="py-2 pr-3">Seat</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2 text-right">Check-In</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-800">
+                    {filteredTickets.map((t) => (
+                      <tr key={t.id}>
+                        <td className="py-3 pr-3 font-mono text-golden-400">{t.booking_reference}</td>
+                        <td className="py-3 pr-3">
+                          <p className="text-white">{t.customer_name}</p>
+                          <p className="text-xs text-gray-400">{t.customer_email}</p>
+                        </td>
+                        <td className="py-3 pr-3 text-gray-300">{t.route}</td>
+                        <td className="py-3 pr-3 text-white">{t.seat_number}</td>
+                        <td className="py-3 pr-3 text-gray-300 capitalize">{t.status}</td>
+                        <td className="py-3 text-right">
+                          {t.checked_in ? (
+                            <span className="inline-flex items-center text-green-400 text-xs font-medium">
+                              <CheckCircle className="h-4 w-4 mr-1" /> Checked In
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => handleCheckIn(t.id)}
+                              className="px-3 py-1.5 rounded bg-golden-600 hover:bg-golden-500 text-black text-xs font-semibold"
+                            >
+                              Check In
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
-        </div>
-      )}
+        ) : (
+          <div className="bg-gray-900 border border-golden-700/60 rounded-xl p-6 overflow-x-auto">
+            <h2 className="text-lg font-semibold text-white mb-4">Refund Requests</h2>
+            {refunds.length === 0 ? (
+              <p className="text-gray-400 text-sm">No refund requests found.</p>
+            ) : (
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-gray-800 text-gray-400">
+                    <th className="py-2 pr-3">ID</th>
+                    <th className="py-2 pr-3">Customer</th>
+                    <th className="py-2 pr-3">Route</th>
+                    <th className="py-2 pr-3">Reason</th>
+                    <th className="py-2 pr-3">Amount</th>
+                    <th className="py-2 pr-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-800">
+                  {refunds.map((r) => (
+                    <tr key={r.id}>
+                      <td className="py-3 pr-3 text-golden-400">#{r.id}</td>
+                      <td className="py-3 pr-3 text-white">{r.customer_email}</td>
+                      <td className="py-3 pr-3 text-gray-300">{r.route}</td>
+                      <td className="py-3 pr-3 text-gray-300 capitalize">{r.reason}</td>
+                      <td className="py-3 pr-3 text-white">{r.requested_amount} ETB</td>
+                      <td className="py-3 pr-3 text-amber-400 capitalize">{r.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 };
 
-export default StaffLogin;
+export default Staff;

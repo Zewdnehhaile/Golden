@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Mail, Lock, Bus, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTranslation } from '../utils/TranslationContext';
+import { apiUrl, getPostLoginRoute } from '../utils/api';
 
 const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
   const [emailError, setEmailError] = useState('');
@@ -14,11 +15,13 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showSuccessMessage, setShowSuccessMessage] = useState(false);
-  const { user, login, isAuthenticated, isLoading } = useAuth();
+  const { user, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const from = location.state?.from?.pathname + location.state?.from?.search || redirectTo;
+  const fromState = location.state?.from
+    ? `${location.state.from.pathname || '/'}${location.state.from.search || ''}`
+    : null;
 
   const [showForgot, setShowForgot] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
@@ -27,31 +30,37 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
   const [forgotStep, setForgotStep] = useState(1);
   const [forgotMessage, setForgotMessage] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
-  const validateEmail = (email) => {
+
+  const validateEmail = (value) => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!email) return t('email_required');
-    if (!emailRegex.test(email)) return t('valid_email_required');
+    if (!value) return t('email_required');
+    if (!emailRegex.test(value)) return t('valid_email_required');
     return '';
   };
 
-  const validatePassword = (password) => {
-    if (!password) return t('password_required');
+  const validatePassword = (value) => {
+    if (!value) return t('password_required');
     return '';
   };
+
+  const resolveDestination = (loggedInUser) => {
+    const explicitTarget = fromState || (redirectTo && redirectTo !== '/' ? redirectTo : null);
+    if (explicitTarget && explicitTarget !== '/login') {
+      return explicitTarget;
+    }
+    return getPostLoginRoute(loggedInUser);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-
-    // Clear previous errors
     setEmailError('');
     setPasswordError('');
     setError('');
 
-    // Validate fields separately
     const emailValidation = validateEmail(email);
     const passwordValidation = validatePassword(password);
 
     if (emailValidation || passwordValidation) {
-      // Set specific errors
       if (emailValidation) setEmailError(emailValidation);
       if (passwordValidation) setPasswordError(passwordValidation);
       return;
@@ -60,18 +69,18 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
     setLoading(true);
 
     try {
-      let redirectPath = redirectTo || '/';
-
-      const result = await login(email, password, redirectPath);
+      const targetBeforeLogin = fromState || redirectTo || '/';
+      const result = await login(email, password, targetBeforeLogin);
 
       if (result?.error) {
-        // Check for specific backend error messages
         const errorMsg = result.error.toLowerCase();
 
         if (errorMsg.includes('email not found')) {
           setEmailError(t('email_not_found'));
         } else if (errorMsg.includes('invalid password') || errorMsg.includes('incorrect password')) {
           setPasswordError(t('invalid_password'));
+        } else if (errorMsg.includes('deactivated')) {
+          setError(result.error);
         } else if (errorMsg.includes('invalid credentials')) {
           setError(t('invalid_credentials'));
         } else {
@@ -81,91 +90,61 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
         return;
       }
 
-      console.log("🔑 LOGIN: Login successful!");
       setShowSuccessMessage(true);
+      const destination = resolveDestination(result.user);
 
       setTimeout(() => {
-        onClose();
-        if (redirectPath && redirectPath !== '/') {
-          navigate(redirectPath, { replace: true });
-          localStorage.removeItem('loginRedirect');
-          sessionStorage.removeItem('loginRedirect');
-        } else {
-          navigate('/', { replace: true });
-        }
-      }, 3000);
-
-    } catch (error) {
-      console.error("🔑 LOGIN: Unexpected login error:", error);
-      setError(`${t('unexpected_error')}: ${error.message}`);
+        onClose?.();
+        localStorage.removeItem('loginRedirect');
+        sessionStorage.removeItem('loginRedirect');
+        navigate(destination, { replace: true });
+      }, 900);
+    } catch (err) {
+      setError(`${t('unexpected_error')}: ${err.message}`);
       setLoading(false);
     }
   };
 
-  useEffect(() => {
-    console.log("Auth state - isAuthenticated:", isAuthenticated);
-    console.log("Auth state - user:", user);
-    console.log("Auth state - isLoading:", isLoading);
-  }, [isAuthenticated, user, isLoading]);
-
   const handleSendOtp = async () => {
     try {
-      console.log("🔧 Sending OTP to:", forgotEmail);
-
-      const res = await fetch('https://golden-bus-backend.onrender.com/api/send_otp/', {
+      const res = await fetch(apiUrl('/api/send_otp/'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: forgotEmail }),
         credentials: 'include',
       });
 
-      console.log("🔧 OTP Response status:", res.status);
-
       const data = await res.json();
-      console.log("🔧 OTP Response data:", data);
 
-      if (res.ok) {
+      if (res.ok && data.success) {
         setForgotMessage(t('otp_sent'));
         setForgotStep(2);
       } else {
         setForgotMessage(data.message || data.error || t('something_went_wrong'));
       }
-    } catch (error) {
-      console.error("🔧 OTP Send error:", error);
-      setForgotMessage(`${t('error')}: ${error.message}. ${t('check_backend')}`);
+    } catch (err) {
+      setForgotMessage(`${t('error')}: ${err.message}. ${t('check_backend')}`);
     }
   };
 
   const handleResetPassword = async () => {
     try {
-      console.log("🔧 Resetting password with:", {
-        email: forgotEmail,
-        otp: otp,
-        newPassword: '***'
-      });
-
-      const res = await fetch('https://golden-bus-backend.onrender.com/api/reset_password/', {
+      const res = await fetch(apiUrl('/api/reset_password/'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: forgotEmail,
-          otp: otp,
-          new_password: newPassword
+          otp,
+          new_password: newPassword,
         }),
-        credentials: 'include'
+        credentials: 'include',
       });
 
-      console.log("🔧 Reset response status:", res.status);
-
       const responseText = await res.text();
-      console.log("🔧 Reset response text:", responseText);
-
       let data;
       try {
         data = JSON.parse(responseText);
-        console.log("🔧 Reset response data:", data);
-      } catch (parseError) {
-        console.error("🔧 Failed to parse JSON:", parseError);
+      } catch {
         setForgotMessage(t('invalid_server_response'));
         return;
       }
@@ -178,16 +157,14 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
           setForgotEmail('');
           setOtp('');
           setNewPassword('');
-        }, 2500);
+        }, 2000);
       } else {
         setForgotMessage(data.message || data.error || t('something_went_wrong'));
-
         if (data.message && data.message.includes('No OTP requested or OTP expired')) {
           setOtp('');
         }
       }
     } catch {
-      console.error("🔧 Network error in reset password");
       setForgotMessage(t('network_error_check_server'));
     }
   };
@@ -205,8 +182,8 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
               <span className="text-golden-500"> • {t('golden_bus')}</span>
             </h1>
           </div>
-          <div className="h-px w-32 bg-gradient-to-r from-transparent via-golden-300 to-transparent mx-auto mb-3"></div>
-          <p className="text-gray-700 font-medium text-base">
+          <div className="h-px w-32 bg-gradient-to-r from-transparent via-golden-300 to-transparent mx-auto mb-3" />
+          <p className="text-gray-400 font-medium text-base">
             {t('enter_email_password')}
           </p>
         </div>
@@ -217,7 +194,11 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
               <div className="text-center">
                 <div className="w-16 h-16 bg-green-900 rounded-full flex items-center justify-center mx-auto mb-4">
                   <svg className="w-8 h-8 text-green-500" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
+                    <path
+                      fillRule="evenodd"
+                      d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
+                      clipRule="evenodd"
+                    />
                   </svg>
                 </div>
                 <h3 className="text-2xl font-bold text-white mb-2">{t('welcome')}!</h3>
@@ -228,7 +209,7 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
                   {t('login_success_redirecting')}
                 </p>
                 <div className="w-full bg-gray-700 rounded-full h-2">
-                  <div className="bg-golden-500 h-2 rounded-full animate-pulse"></div>
+                  <div className="bg-golden-500 h-2 rounded-full animate-pulse" />
                 </div>
               </div>
             </div>
@@ -251,7 +232,7 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
-                  setEmailError(''); // Clear email error when user types
+                  setEmailError('');
                 }}
                 onBlur={() => {
                   if (email) setEmailError(validateEmail(email));
@@ -259,9 +240,7 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
                 required
                 className="w-full pl-10 py-3 rounded-lg bg-gray-900 text-white border border-gray-700"
               />
-              {emailError && (
-                <p className="text-red-400 text-sm mt-1">{emailError}</p>
-              )}
+              {emailError && <p className="text-red-400 text-sm mt-1">{emailError}</p>}
             </div>
 
             <div className="relative">
@@ -272,7 +251,7 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
-                  setPasswordError(''); // Clear password error when user types
+                  setPasswordError('');
                 }}
                 onBlur={() => {
                   if (password) setPasswordError(validatePassword(password));
@@ -280,9 +259,7 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
                 required
                 className="w-full pl-10 pr-10 py-3 rounded-lg bg-gray-900 text-white border border-gray-700"
               />
-              {passwordError && (
-                <p className="text-red-400 text-sm mt-1">{passwordError}</p>
-              )}
+              {passwordError && <p className="text-red-400 text-sm mt-1">{passwordError}</p>}
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
@@ -306,16 +283,16 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 bg-golden-600 rounded-lg text-black"
+            className="w-full py-3 bg-golden-600 hover:bg-golden-500 rounded-lg text-black font-semibold transition-colors"
           >
-            {loading ? t('loading') + '...' : t('sign_in')}
+            {loading ? `${t('loading')}...` : t('sign_in')}
           </button>
 
           <p className="text-center text-gray-400">
             {t('dont_have_account')}{' '}
             <button
               type="button"
-              onClick={openRegister}
+              onClick={() => (openRegister ? openRegister() : navigate('/register'))}
               className="text-golden-500 underline ml-1"
             >
               {t('register')}
@@ -350,7 +327,7 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
                 />
                 <button
                   onClick={handleSendOtp}
-                  className="w-full py-2 bg-golden-600 text-black rounded-lg"
+                  className="w-full py-2 bg-golden-600 text-black rounded-lg font-medium"
                 >
                   {t('send_otp')}
                 </button>
@@ -367,7 +344,9 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
             {forgotStep === 2 && (
               <div className="space-y-4">
                 <h2 className="text-xl font-bold text-white">{t('reset_password')}</h2>
-                <p className="text-gray-400 text-sm">{t('otp_sent_to')}: {forgotEmail}</p>
+                <p className="text-gray-400 text-sm">
+                  {t('otp_sent_to')}: {forgotEmail}
+                </p>
                 <input
                   type="text"
                   placeholder={t('enter_otp')}
@@ -399,7 +378,13 @@ const Login = ({ onClose, openRegister, redirectTo = '/' }) => {
                 </button>
 
                 {forgotMessage && (
-                  <div className={`p-3 rounded-lg ${forgotMessage.includes(t('password_reset_success')) ? 'bg-green-900/30 text-green-400' : 'bg-red-900/30 text-red-400'}`}>
+                  <div
+                    className={`p-3 rounded-lg ${
+                      forgotMessage.includes(t('password_reset_success'))
+                        ? 'bg-green-900/30 text-green-400'
+                        : 'bg-red-900/30 text-red-400'
+                    }`}
+                  >
                     <p className="text-center">{forgotMessage}</p>
 
                     {forgotMessage.includes('No OTP requested or OTP expired') && (

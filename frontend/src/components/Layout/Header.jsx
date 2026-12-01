@@ -1,108 +1,65 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Bus, Menu, X, User, LogOut, Settings, BookOpen, Globe } from 'lucide-react';
+import { Bus, Menu, X, User, LogOut, Settings, Globe, Shield, LayoutDashboard } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useTranslation } from '../../utils/TranslationContext';
-import Login from "../../pages/Login.jsx";
-import Register from "../../pages/Register.jsx";
+import { apiUrl } from '../../utils/api';
+import Login from '../../pages/Login.jsx';
+import Register from '../../pages/Register.jsx';
 
 const Header = ({
-  showLogin, closeLoginModal,
-  showRegister, openRegisterModal, closeRegisterModal,
-  loginRedirect, setLoginRedirect, setShowLogin
+  showLogin,
+  closeLoginModal,
+  showRegister,
+  openRegisterModal,
+  closeRegisterModal,
+  loginRedirect,
+  setLoginRedirect,
+  setShowLogin,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
-  const { user, logout, isAuthenticated } = useAuth();
+  const [statusBanner, setStatusBanner] = useState('');
+  const { user, logout, isAuthenticated, isAdmin, isStaff } = useAuth();
   const { t, language, changeLanguage } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const isActive = (path) => location.pathname === path;
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
     setIsUserMenuOpen(false);
+    setIsMenuOpen(false);
+    await logout();
+    navigate('/', { replace: true });
   };
 
-  // Add click outside handler for language menu
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (isLangMenuOpen && !event.target.closest('.language-menu-container')) {
         setIsLangMenuOpen(false);
       }
-
     };
-
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isLangMenuOpen]);
 
-  // Add click outside handler for user menu
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (isUserMenuOpen && !event.target.closest('.user-menu-container')) {
         setIsUserMenuOpen(false);
       }
     };
-
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isUserMenuOpen]);
 
-  useEffect(() => {
-    console.log('Current language in Header:', language);
-    console.log('Current translation of "home":', t('home'));
-  }, [language, t]);
-
-  // helper to open login modal with redirect
   const openLoginWithRedirect = (redirectTo = '/') => {
     setLoginRedirect(redirectTo);
-    closeLoginModal(); // ensures modal state is consistent
+    closeLoginModal();
     setShowLogin(true);
   };
 
-  const handleLanguageChange = async (langCode) => {
-    setIsLangMenuOpen(false);
-
-    try {
-      console.log('Changing language to:', langCode);
-
-      const response = await fetch('http://127.0.0.1:8000/api/set-language/', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRFToken': getCsrfToken(),
-        },
-        credentials: 'include',
-        body: JSON.stringify({ language: langCode }),
-      });
-
-      console.log('Response status:', response.status);
-
-      const data = await response.json();
-      console.log('API Response:', data);
-
-      if (data.success) {
-        console.log('Language changed successfully:', data);
-        // Update React context - this will trigger re-render of all components
-        changeLanguage(langCode);
-        // Store in localStorage
-        localStorage.setItem('language', langCode);
-        // Show success message
-        alert(`Language changed to ${langCode === 'en' ? 'English' : 'Amharic'}`);
-        // NO PAGE RELOAD - React will update everything
-      } else {
-        console.error('Language change failed:', data.error);
-        alert('Failed to change language: ' + data.error);
-      }
-    } catch (error) {
-      console.error('Error changing language:', error);
-      alert('Error: ' + error.message);
-    }
-  };
-
-  // Helper function to get CSRF token
   const getCsrfToken = () => {
     const name = 'csrftoken';
     let cookieValue = null;
@@ -110,7 +67,7 @@ const Header = ({
       const cookies = document.cookie.split(';');
       for (let i = 0; i < cookies.length; i++) {
         const cookie = cookies[i].trim();
-        if (cookie.substring(0, name.length + 1) === (name + '=')) {
+        if (cookie.substring(0, name.length + 1) === `${name}=`) {
           cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
           break;
         }
@@ -119,17 +76,38 @@ const Header = ({
     return cookieValue;
   };
 
-  // Handle My Bookings click - navigate if logged in, show login modal if not
+  const handleLanguageChange = async (langCode) => {
+    setIsLangMenuOpen(false);
+    changeLanguage(langCode);
+    localStorage.setItem('language', langCode);
+
+    try {
+      const csrfToken = getCsrfToken();
+      await fetch(apiUrl('/api/set-language/'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(csrfToken ? { 'X-CSRFToken': csrfToken } : {}),
+        },
+        credentials: 'include',
+        body: JSON.stringify({ language: langCode }),
+      });
+    } catch (error) {
+      console.warn('Language sync skipped:', error?.message || error);
+    }
+
+    setStatusBanner(langCode === 'en' ? 'Language: English' : 'ቋንቋ: አማርኛ');
+    setTimeout(() => setStatusBanner(''), 2500);
+  };
+
   const handleMyBookingsClick = (e) => {
     e.preventDefault();
     if (isAuthenticated) {
-      // User is logged in, navigate to bookings page
       navigate('/bookings');
-      if (isMenuOpen) setIsMenuOpen(false); // Close mobile menu if open
+      if (isMenuOpen) setIsMenuOpen(false);
     } else {
-      // User is not logged in, open login modal with redirect to bookings
       openLoginWithRedirect('/bookings');
-      if (isMenuOpen) setIsMenuOpen(false); // Close mobile menu if open
+      if (isMenuOpen) setIsMenuOpen(false);
     }
   };
 
@@ -137,7 +115,6 @@ const Header = ({
     <header className="bg-black border-b border-golden-600 sticky top-0 z-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center h-16">
-          {/* Logo */}
           <Link to="/" className="flex items-center space-x-2 group">
             <Bus className="h-8 w-8 text-golden-500 group-hover:text-golden-400 transition-colors" />
             <span className="text-xl font-display font-bold text-golden-500 group-hover:text-golden-400 transition-colors">
@@ -145,8 +122,7 @@ const Header = ({
             </span>
           </Link>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex space-x-8">
+          <nav className="hidden md:flex items-center space-x-7">
             <Link
               to="/"
               className={`${isActive('/') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} transition-colors font-medium`}
@@ -159,33 +135,54 @@ const Header = ({
             >
               {t('search_buses')}
             </Link>
-
-            {/* My Bookings link - always shown */}
             <button
               onClick={handleMyBookingsClick}
               className={`${isActive('/bookings') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} transition-colors font-medium`}
             >
               {t('my_bookings')}
             </button>
-
             <Link
               to="/contact"
               className={`${isActive('/contact') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} transition-colors font-medium`}
             >
               {t('contact')}
             </Link>
+            {isAuthenticated && isStaff && (
+              <Link
+                to="/staff"
+                className={`${isActive('/staff') ? 'text-golden-500' : 'text-amber-300 hover:text-golden-400'} transition-colors font-medium flex items-center space-x-1`}
+              >
+                <LayoutDashboard className="h-4 w-4" />
+                <span>Staff</span>
+              </Link>
+            )}
+            {isAuthenticated && isAdmin && (
+              <Link
+                to="/admin"
+                className={`${isActive('/admin') ? 'text-golden-500' : 'text-golden-400 hover:text-golden-300'} transition-colors font-medium flex items-center space-x-1`}
+              >
+                <Shield className="h-4 w-4" />
+                <span>Admin</span>
+              </Link>
+            )}
           </nav>
 
-          {/* User Menu & Language Switcher */}
           <div className="flex items-center space-x-4">
-            {/* Language Switcher */}
+            {statusBanner && (
+              <span className="hidden lg:inline-block text-xs text-golden-400 bg-gray-900 border border-golden-700 px-2.5 py-1 rounded">
+                {statusBanner}
+              </span>
+            )}
+
             <div className="relative language-menu-container">
               <button
                 onClick={() => setIsLangMenuOpen(!isLangMenuOpen)}
                 className="flex items-center space-x-1 text-gray-300 hover:text-golden-400 transition-colors p-2 rounded-full hover:bg-gray-800"
                 title={t('language')}
+                aria-label="Language"
               >
                 <Globe className="h-5 w-5" />
+                <span className="text-xs uppercase font-semibold">{language}</span>
               </button>
 
               {isLangMenuOpen && (
@@ -195,7 +192,7 @@ const Header = ({
                       onClick={() => handleLanguageChange('en')}
                       className="flex items-center w-full px-4 py-3 text-sm text-gray-300 hover:bg-gray-800 hover:text-golden-400"
                     >
-                      <span className="mr-3">🇺🇸</span>
+                      <span className="mr-3">EN</span>
                       English
                     </button>
 
@@ -203,7 +200,7 @@ const Header = ({
                       onClick={() => handleLanguageChange('am')}
                       className="flex items-center w-full px-4 py-3 text-sm text-gray-300 hover:bg-gray-800 hover:text-golden-400"
                     >
-                      <span className="mr-3">🇪🇹</span>
+                      <span className="mr-3">AM</span>
                       አማርኛ (Amharic)
                     </button>
                   </div>
@@ -222,9 +219,35 @@ const Header = ({
                 </button>
 
                 {isUserMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-48 bg-gray-900 rounded-md shadow-lg border border-gray-700">
+                  <div className="absolute right-0 mt-2 w-56 bg-gray-900 rounded-md shadow-lg border border-gray-700 z-50">
                     <div className="py-1">
-                      <div className="px-4 py-1 text-sm text-gray-400">{user?.username}</div>
+                      <div className="px-4 py-2 border-b border-gray-800">
+                        <p className="text-sm font-medium text-white truncate">{user?.username}</p>
+                        <p className="text-xs text-golden-400 capitalize">
+                          {user?.is_superuser ? 'Super Admin' : user?.user_type || 'customer'}
+                        </p>
+                      </div>
+
+                      {isAdmin && (
+                        <Link
+                          to="/admin"
+                          className="flex items-center px-4 py-2 text-sm text-golden-400 hover:bg-gray-800 w-full"
+                          onClick={() => setIsUserMenuOpen(false)}
+                        >
+                          <Shield className="h-4 w-4 mr-2" /> Admin Panel
+                        </Link>
+                      )}
+
+                      {isStaff && (
+                        <Link
+                          to="/staff"
+                          className="flex items-center px-4 py-2 text-sm text-gray-300 hover:bg-gray-800 hover:text-golden-400 w-full"
+                          onClick={() => setIsUserMenuOpen(false)}
+                        >
+                          <LayoutDashboard className="h-4 w-4 mr-2" /> Staff Dashboard
+                        </Link>
+                      )}
+
                       <Link
                         to="/settings"
                         className="flex items-center px-4 py-2 text-sm text-gray-300 hover:bg-gray-800 hover:text-golden-400 w-full"
@@ -234,7 +257,7 @@ const Header = ({
                       </Link>
                       <button
                         onClick={handleLogout}
-                        className="flex items-center px-4 py-2 text-sm text-gray-300 hover:bg-gray-800 hover:text-golden-400 w-full"
+                        className="flex items-center px-4 py-2 text-sm text-gray-300 hover:bg-gray-800 hover:text-golden-400 w-full text-left"
                       >
                         <LogOut className="h-4 w-4 mr-2" /> {t('logout')}
                       </button>
@@ -243,7 +266,7 @@ const Header = ({
                 )}
               </div>
             ) : (
-              <div className="flex items-center space-x-4">
+              <div className="flex items-center space-x-3">
                 <button
                   onClick={() => openLoginWithRedirect('/')}
                   className="bg-golden-600 hover:bg-golden-700 text-black px-4 py-2 rounded-md font-medium transition-colors"
@@ -259,17 +282,16 @@ const Header = ({
               </div>
             )}
 
-            {/* Mobile menu button */}
             <button
               onClick={() => setIsMenuOpen(!isMenuOpen)}
               className="md:hidden text-gray-300 hover:text-golden-400 transition-colors"
+              aria-label="Toggle Menu"
             >
               {isMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
             </button>
           </div>
         </div>
 
-        {/* Mobile Navigation */}
         {isMenuOpen && (
           <div className="md:hidden border-t border-gray-700">
             <div className="px-2 pt-2 pb-3 space-y-1 sm:px-3">
@@ -287,15 +309,12 @@ const Header = ({
               >
                 {t('search_buses')}
               </Link>
-
-              {/* My Bookings - always shown in mobile too */}
               <button
                 onClick={handleMyBookingsClick}
                 className="block w-full text-left px-3 py-2 rounded-md text-base font-medium text-gray-300 hover:text-golden-400 transition-colors"
               >
                 {t('my_bookings')}
               </button>
-
               <Link
                 to="/contact"
                 className={`${isActive('/contact') ? 'text-golden-500' : 'text-gray-300 hover:text-golden-400'} block px-3 py-2 rounded-md text-base font-medium transition-colors`}
@@ -303,26 +322,47 @@ const Header = ({
               >
                 {t('contact')}
               </Link>
+              {isAuthenticated && isStaff && (
+                <Link
+                  to="/staff"
+                  className={`${isActive('/staff') ? 'text-golden-500' : 'text-amber-300 hover:text-golden-400'} block px-3 py-2 rounded-md text-base font-medium transition-colors`}
+                  onClick={() => setIsMenuOpen(false)}
+                >
+                  Staff Dashboard
+                </Link>
+              )}
+              {isAuthenticated && isAdmin && (
+                <Link
+                  to="/admin"
+                  className={`${isActive('/admin') ? 'text-golden-500' : 'text-golden-400 hover:text-golden-300'} block px-3 py-2 rounded-md text-base font-medium transition-colors`}
+                  onClick={() => setIsMenuOpen(false)}
+                >
+                  Admin Panel
+                </Link>
+              )}
             </div>
           </div>
         )}
       </div>
 
-      {/* Login Modal */}
       {showLogin && (
         <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50">
           <div className="relative bg-gray-900 p-6 rounded-xl shadow-xl w-full max-w-md border border-golden-600 max-h-[90vh] overflow-y-auto">
-            <button onClick={closeLoginModal} className="absolute top-3 right-3 text-gray-400 hover:text-golden-400 text-xl">✕</button>
+            <button onClick={closeLoginModal} className="absolute top-3 right-3 text-gray-400 hover:text-golden-400 text-xl">
+              ✕
+            </button>
             <Login
               onClose={closeLoginModal}
-              openRegister={() => { closeLoginModal(); openRegisterModal(); }}
+              openRegister={() => {
+                closeLoginModal();
+                openRegisterModal();
+              }}
               redirectTo={loginRedirect}
             />
           </div>
         </div>
       )}
 
-      {/* Register Modal */}
       {showRegister && (
         <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50">
           <div className="relative bg-gray-900 p-6 rounded-xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto border border-golden-600">
@@ -334,12 +374,14 @@ const Header = ({
             </button>
             <Register
               onClose={closeRegisterModal}
-              openLogin={() => { closeRegisterModal(); openLoginWithRedirect('/'); }}
+              openLogin={() => {
+                closeRegisterModal();
+                openLoginWithRedirect('/');
+              }}
             />
           </div>
         </div>
       )}
-
     </header>
   );
 };

@@ -1,446 +1,465 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { Mail, Lock, Bus, Eye, EyeOff } from 'lucide-react';
-import { useAuth } from '../context/AuthContext.jsx';
-import { useTranslation } from '../utils/TranslationContext';
+import React, { useEffect, useState, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Shield,
+  UserPlus,
+  Users,
+  AlertTriangle,
+  CheckCircle,
+  XCircle,
+  KeyRound,
+  RefreshCw,
+  LayoutDashboard,
+  ExternalLink,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { apiFetch, BACKEND_PORTAL_URL } from '../utils/api';
 
-const AdminLogin = ({ onClose, openRegister, redirectTo = '/' }) => {
-  const [emailError, setEmailError] = useState('');
-  const [passwordError, setPasswordError] = useState('');
-  const { t } = useTranslation();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [showSuccessMessage, setShowSuccessMessage] = useState(false);
-  const { user, login, isAuthenticated, isLoading } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
+const Admin = () => {
+  const { user } = useAuth();
+  const [staffList, setStaffList] = useState([]);
+  const [appeals, setAppeals] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [statusMessage, setStatusMessage] = useState({ text: '', type: '' });
 
-  const from = location.state?.from?.pathname + location.state?.from?.search || redirectTo;
+  const [newStaff, setNewStaff] = useState({
+    username: '',
+    email: '',
+    password: '',
+    first_name: '',
+    last_name: '',
+    phone: '',
+    user_type: 'staff',
+  });
 
-  const [showForgot, setShowForgot] = useState(false);
-  const [forgotEmail, setForgotEmail] = useState('');
-  const [otp, setOtp] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [forgotStep, setForgotStep] = useState(1);
-  const [forgotMessage, setForgotMessage] = useState('');
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const validateEmail = (email) => {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!email) return t('email_required');
-    if (!emailRegex.test(email)) return t('valid_email_required');
-    return '';
+  const [resetTarget, setResetTarget] = useState(null);
+  const [resetPasswordValue, setResetPasswordValue] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const notify = (text, type = 'success') => {
+    setStatusMessage({ text, type });
+    setTimeout(() => setStatusMessage({ text: '', type: '' }), 4000);
   };
 
-  const validatePassword = (password) => {
-    if (!password) return t('password_required');
-    return '';
-  };
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-
-    // Clear previous errors
-    setEmailError('');
-    setPasswordError('');
-    setError('');
-
-    // Validate fields separately
-    const emailValidation = validateEmail(email);
-    const passwordValidation = validatePassword(password);
-
-    if (emailValidation || passwordValidation) {
-      // Set specific errors
-      if (emailValidation) setEmailError(emailValidation);
-      if (passwordValidation) setPasswordError(passwordValidation);
-      return;
-    }
-
+  const loadAdminData = useCallback(async () => {
     setLoading(true);
-
     try {
-      let redirectPath = redirectTo || '/';
+      const [staffRes, appealsRes] = await Promise.all([
+        apiFetch('/api/admin/staff/'),
+        apiFetch('/api/admin/pending-appeals/'),
+      ]);
 
-      const result = await login(email, password, redirectPath);
+      const staffData = await staffRes.json();
+      const appealsData = await appealsRes.json();
 
-      if (result?.error) {
-        // Check for specific backend error messages
-        const errorMsg = result.error.toLowerCase();
-
-        if (errorMsg.includes('email not found')) {
-          setEmailError(t('email_not_found'));
-        } else if (errorMsg.includes('invalid password') || errorMsg.includes('incorrect password')) {
-          setPasswordError(t('invalid_password'));
-        } else if (errorMsg.includes('invalid credentials')) {
-          setError(t('invalid_credentials'));
-        } else {
-          setError(`${t('login_failed')}: ${result.error}`);
-        }
-        setLoading(false);
-        return;
+      if (staffRes.ok && staffData.success) {
+        setStaffList(staffData.staff || []);
+      } else {
+        notify(staffData.message || 'Failed to load staff accounts.', 'error');
       }
 
-      console.log("🔑 LOGIN: Login successful!");
-      setShowSuccessMessage(true);
-
-      setTimeout(() => {
-        onClose();
-        if (redirectPath && redirectPath !== '/') {
-          navigate(redirectPath, { replace: true });
-          localStorage.removeItem('loginRedirect');
-          sessionStorage.removeItem('loginRedirect');
-        } else {
-          navigate('/', { replace: true });
-        }
-      }, 3000);
-
-    } catch (error) {
-      console.error("🔑 LOGIN: Unexpected login error:", error);
-      setError(`${t('unexpected_error')}: ${error.message}`);
+      if (appealsRes.ok && appealsData.success) {
+        setAppeals(appealsData.appeals || []);
+      }
+    } catch (err) {
+      notify(`Unable to connect to backend: ${err.message}`, 'error');
+    } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    console.log("Auth state - isAuthenticated:", isAuthenticated);
-    console.log("Auth state - user:", user);
-    console.log("Auth state - isLoading:", isLoading);
-  }, [isAuthenticated, user, isLoading]);
+    loadAdminData();
+  }, [loadAdminData]);
 
-  const handleSendOtp = async () => {
+  const handleCreateStaff = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
     try {
-      console.log("🔧 Sending OTP to:", forgotEmail);
-
-      const res = await fetch('https://golden-bus-backend.onrender.com/api/send_otp/', {
+      const res = await apiFetch('/api/admin/staff/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: forgotEmail }),
-        credentials: 'include',
+        body: JSON.stringify(newStaff),
       });
-
-      console.log("🔧 OTP Response status:", res.status);
-
       const data = await res.json();
-      console.log("🔧 OTP Response data:", data);
-
-      if (res.ok) {
-        setForgotMessage(t('otp_sent'));
-        setForgotStep(2);
+      if (res.ok && data.success) {
+        notify(data.message || 'Staff account created.');
+        setNewStaff({
+          username: '',
+          email: '',
+          password: '',
+          first_name: '',
+          last_name: '',
+          phone: '',
+          user_type: 'staff',
+        });
+        await loadAdminData();
       } else {
-        setForgotMessage(data.message || data.error || t('something_went_wrong'));
+        notify(data.message || 'Could not create staff account.', 'error');
       }
-    } catch (error) {
-      console.error("🔧 OTP Send error:", error);
-      setForgotMessage(`${t('error')}: ${error.message}. ${t('check_backend')}`);
+    } catch (err) {
+      notify(`Network error: ${err.message}`, 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleResetPassword = async () => {
+  const handleToggleActive = async (member) => {
     try {
-      console.log("🔧 Resetting password with:", {
-        email: forgotEmail,
-        otp: otp,
-        newPassword: '***'
+      const res = await apiFetch(`/api/admin/staff/${member.id}/`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: !member.is_active }),
       });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        notify(data.message);
+        await loadAdminData();
+      } else {
+        notify(data.message || 'Action failed.', 'error');
+      }
+    } catch (err) {
+      notify(`Network error: ${err.message}`, 'error');
+    }
+  };
 
-      const res = await fetch('https://golden-bus-backend.onrender.com/api/reset_password/', {
+  const handleResetStaffPassword = async (e) => {
+    e.preventDefault();
+    if (!resetTarget || !resetPasswordValue) return;
+    try {
+      const res = await apiFetch(`/api/admin/staff/${resetTarget.id}/reset-password/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: forgotEmail,
-          otp: otp,
-          new_password: newPassword
-        }),
-        credentials: 'include'
+        body: JSON.stringify({ new_password: resetPasswordValue }),
       });
-
-      console.log("🔧 Reset response status:", res.status);
-
-      const responseText = await res.text();
-      console.log("🔧 Reset response text:", responseText);
-
-      let data;
-      try {
-        data = JSON.parse(responseText);
-        console.log("🔧 Reset response data:", data);
-      } catch (parseError) {
-        console.error("🔧 Failed to parse JSON:", parseError);
-        setForgotMessage(t('invalid_server_response'));
-        return;
-      }
-
+      const data = await res.json();
       if (res.ok && data.success) {
-        setForgotMessage(t('password_reset_success'));
-        setTimeout(() => {
-          setShowForgot(false);
-          setForgotStep(1);
-          setForgotEmail('');
-          setOtp('');
-          setNewPassword('');
-        }, 2500);
+        notify(data.message);
+        setResetTarget(null);
+        setResetPasswordValue('');
       } else {
-        setForgotMessage(data.message || data.error || t('something_went_wrong'));
-
-        if (data.message && data.message.includes('No OTP requested or OTP expired')) {
-          setOtp('');
-        }
+        notify(data.message || 'Password reset failed.', 'error');
       }
-    } catch {
-      console.error("🔧 Network error in reset password");
-      setForgotMessage(t('network_error_check_server'));
+    } catch (err) {
+      notify(`Network error: ${err.message}`, 'error');
+    }
+  };
+
+  const handleReviewAppeal = async (appealId, action) => {
+    try {
+      const res = await apiFetch(`/api/admin/appeals/${appealId}/review/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        notify(data.message);
+        await loadAdminData();
+      } else {
+        notify(data.message || 'Failed to review appeal.', 'error');
+      }
+    } catch (err) {
+      notify(`Network error: ${err.message}`, 'error');
     }
   };
 
   return (
-    <div className="min-h-screen bg-black flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-md w-full space-y-8">
-        <div className="text-center mb-10">
-          <div className="flex justify-center items-center space-x-3 mb-4">
-            <div className="p-3 bg-gradient-to-br from-golden-300 to-yellow-200 rounded-full shadow-sm">
-              <Bus className="h-10 w-10 text-golden-700" />
+    <div className="min-h-screen bg-black text-white py-10 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto space-y-8">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-golden-700 pb-6">
+          <div className="flex items-center space-x-3">
+            <div className="p-3 rounded-xl bg-golden-600/20 border border-golden-600">
+              <Shield className="h-7 w-7 text-golden-500" />
             </div>
-            <h1 className="text-3xl font-bold">
-              <span className="text-golden-600">{t('login')}</span>
-              <span className="text-golden-500"> • {t('golden_bus')}</span>
-            </h1>
-          </div>
-          <div className="h-px w-32 bg-gradient-to-r from-transparent via-golden-300 to-transparent mx-auto mb-3"></div>
-          <p className="text-gray-700 font-medium text-base">
-            {t('enter_email_password')}
-          </p>
-        </div>
-
-        {showSuccessMessage && (
-          <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50">
-            <div className="bg-gray-900 p-8 rounded-2xl border border-golden-500 max-w-md w-full mx-4">
-              <div className="text-center">
-                <div className="w-16 h-16 bg-green-900 rounded-full flex items-center justify-center mx-auto mb-4">
-                  <svg className="w-8 h-8 text-green-500" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                  </svg>
-                </div>
-                <h3 className="text-2xl font-bold text-white mb-2">{t('welcome')}!</h3>
-                <p className="text-golden-400 text-lg mb-4">
-                  {t('hello')}, {user?.first_name || user?.username || t('user')}!
-                </p>
-                <p className="text-gray-300 mb-6">
-                  {t('login_success_redirecting')}
-                </p>
-                <div className="w-full bg-gray-700 rounded-full h-2">
-                  <div className="bg-golden-500 h-2 rounded-full animate-pulse"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
-          {error && (
-            <div className="bg-red-900/50 border border-red-700 text-red-300 px-4 py-3 rounded-lg">
-              {error}
-            </div>
-          )}
-
-          <div className="space-y-4">
-            <div className="relative">
-              <Mail className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
-              <input
-                type="email"
-                placeholder={t('email')}
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setEmailError(''); // Clear email error when user types
-                }}
-                onBlur={() => {
-                  if (email) setEmailError(validateEmail(email));
-                }}
-                required
-                className="w-full pl-10 py-3 rounded-lg bg-gray-900 text-white border border-gray-700"
-              />
-              {emailError && (
-                <p className="text-red-400 text-sm mt-1">{emailError}</p>
-              )}
-            </div>
-
-            <div className="relative">
-              <Lock className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                placeholder={t('password')}
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  setPasswordError(''); // Clear password error when user types
-                }}
-                onBlur={() => {
-                  if (password) setPasswordError(validatePassword(password));
-                }}
-                required
-                className="w-full pl-10 pr-10 py-3 rounded-lg bg-gray-900 text-white border border-gray-700"
-              />
-              {passwordError && (
-                <p className="text-red-400 text-sm mt-1">{passwordError}</p>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-3 text-gray-400"
-              >
-                {showPassword ? <EyeOff /> : <Eye />}
-              </button>
-
-              <p className="text-right text-sm text-gray-400 mt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowForgot(true)}
-                  className="text-golden-500 hover:underline"
-                >
-                  {t('forgot_password')}?
-                </button>
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-bold text-golden-500">
+                {user?.is_superuser ? 'Super Admin Control Panel' : 'Admin Control Panel'}
+              </h1>
+              <p className="text-sm text-gray-400">
+                Signed in as {user?.email} ({user?.is_superuser ? 'Super Admin' : 'Admin'})
               </p>
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 bg-golden-600 rounded-lg text-black"
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              to="/staff"
+              className="inline-flex items-center space-x-2 px-4 py-2 rounded-lg bg-gray-900 border border-golden-600 text-golden-400 hover:bg-gray-800 text-sm font-medium"
+            >
+              <LayoutDashboard className="h-4 w-4" />
+              <span>Staff Operations</span>
+            </Link>
+            <a
+              href={`${BACKEND_PORTAL_URL}/admin/`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center space-x-2 px-4 py-2 rounded-lg bg-gray-900 border border-gray-700 text-gray-200 hover:border-golden-500 text-sm font-medium"
+            >
+              <ExternalLink className="h-4 w-4" />
+              <span>Django Admin</span>
+            </a>
+            <button
+              onClick={loadAdminData}
+              className="inline-flex items-center space-x-2 px-4 py-2 rounded-lg bg-golden-600 hover:bg-golden-500 text-black text-sm font-semibold"
+            >
+              <RefreshCw className="h-4 w-4" />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        {statusMessage.text && (
+          <div
+            className={`px-4 py-3 rounded-lg border ${
+              statusMessage.type === 'error'
+                ? 'bg-red-900/40 border-red-600 text-red-200'
+                : 'bg-green-900/40 border-green-600 text-green-200'
+            }`}
           >
-            {loading ? t('loading') + '...' : t('sign_in')}
-          </button>
+            {statusMessage.text}
+          </div>
+        )}
 
-          <p className="text-center text-gray-400">
-            {t('dont_have_account')}{' '}
-            <button
-              type="button"
-              onClick={openRegister}
-              className="text-golden-500 underline ml-1"
-            >
-              {t('register')}
-            </button>
-          </p>
-        </form>
-      </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          <div className="bg-gray-900 border border-golden-700/70 rounded-xl p-6">
+            <div className="flex items-center space-x-2 mb-4">
+              <UserPlus className="h-5 w-5 text-golden-500" />
+              <h2 className="text-lg font-semibold text-white">Create Staff Account</h2>
+            </div>
 
-      {showForgot && (
-        <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50">
-          <div className="relative bg-gray-900 p-6 rounded-xl shadow-xl w-full max-w-md border border-golden-600 max-h-[90vh] overflow-y-auto">
-            <button
-              onClick={() => {
-                setShowForgot(false);
-                setForgotStep(1);
-                setForgotMessage('');
-              }}
-              className="absolute top-3 right-3 text-gray-400 hover:text-golden-400 text-xl"
-            >
-              ✕
-            </button>
-
-            {forgotStep === 1 && (
-              <div className="space-y-4">
-                <h2 className="text-xl font-bold text-white">{t('forgot_password')}</h2>
-                <input
-                  type="email"
-                  placeholder={t('enter_your_email')}
-                  value={forgotEmail}
-                  onChange={(e) => setForgotEmail(e.target.value)}
-                  className="w-full pl-3 py-2 rounded-lg bg-gray-800 text-white border border-gray-700"
-                />
-                <button
-                  onClick={handleSendOtp}
-                  className="w-full py-2 bg-golden-600 text-black rounded-lg"
-                >
-                  {t('send_otp')}
-                </button>
-                {forgotMessage && (
-                  <div className="mt-2">
-                    <p className={`${forgotMessage.includes(t('otp_sent')) ? 'text-green-500' : 'text-red-500'}`}>
-                      {forgotMessage}
-                    </p>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {forgotStep === 2 && (
-              <div className="space-y-4">
-                <h2 className="text-xl font-bold text-white">{t('reset_password')}</h2>
-                <p className="text-gray-400 text-sm">{t('otp_sent_to')}: {forgotEmail}</p>
+            <form onSubmit={handleCreateStaff} className="space-y-3">
+              <input
+                type="text"
+                required
+                placeholder="Username"
+                value={newStaff.username}
+                onChange={(e) => setNewStaff({ ...newStaff, username: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white text-sm"
+              />
+              <input
+                type="email"
+                required
+                placeholder="Email"
+                value={newStaff.email}
+                onChange={(e) => setNewStaff({ ...newStaff, email: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white text-sm"
+              />
+              <div className="grid grid-cols-2 gap-3">
                 <input
                   type="text"
-                  placeholder={t('enter_otp')}
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
-                  className="w-full pl-3 py-2 rounded-lg bg-gray-800 text-white border border-gray-700"
+                  placeholder="First name"
+                  value={newStaff.first_name}
+                  onChange={(e) => setNewStaff({ ...newStaff, first_name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white text-sm"
                 />
-                <div className="relative">
-                  <input
-                    type={showNewPassword ? 'text' : 'password'}
-                    placeholder={t('new_password')}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full pl-3 pr-10 py-2 rounded-lg bg-gray-800 text-white border border-gray-700"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPassword(!showNewPassword)}
-                    className="absolute right-3 top-2 text-gray-400"
-                  >
-                    {showNewPassword ? <EyeOff /> : <Eye />}
-                  </button>
-                </div>
-                <button
-                  onClick={handleResetPassword}
-                  className="w-full py-2 bg-golden-600 text-black rounded-lg font-medium"
-                >
-                  {t('reset_password')}
-                </button>
+                <input
+                  type="text"
+                  placeholder="Last name"
+                  value={newStaff.last_name}
+                  onChange={(e) => setNewStaff({ ...newStaff, last_name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white text-sm"
+                />
+              </div>
+              <input
+                type="text"
+                placeholder="Phone"
+                value={newStaff.phone}
+                onChange={(e) => setNewStaff({ ...newStaff, phone: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white text-sm"
+              />
+              <select
+                value={newStaff.user_type}
+                onChange={(e) => setNewStaff({ ...newStaff, user_type: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white text-sm"
+              >
+                <option value="staff">Staff</option>
+                {user?.is_superuser && <option value="admin">Admin</option>}
+              </select>
+              <input
+                type="password"
+                required
+                placeholder="Initial password (min 8 chars)"
+                value={newStaff.password}
+                onChange={(e) => setNewStaff({ ...newStaff, password: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white text-sm"
+              />
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-2.5 rounded-lg bg-golden-600 hover:bg-golden-500 text-black font-semibold text-sm transition-colors"
+              >
+                {submitting ? 'Creating...' : 'Create Account'}
+              </button>
+            </form>
+          </div>
 
-                {forgotMessage && (
-                  <div className={`p-3 rounded-lg ${forgotMessage.includes(t('password_reset_success')) ? 'bg-green-900/30 text-green-400' : 'bg-red-900/30 text-red-400'}`}>
-                    <p className="text-center">{forgotMessage}</p>
+          <div className="lg:col-span-2 bg-gray-900 border border-golden-700/70 rounded-xl p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center space-x-2">
+                <Users className="h-5 w-5 text-golden-500" />
+                <h2 className="text-lg font-semibold text-white">Staff & Admin Accounts ({staffList.length})</h2>
+              </div>
+            </div>
 
-                    {forgotMessage.includes('No OTP requested or OTP expired') && (
-                      <div className="flex justify-center mt-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setForgotStep(1);
-                            setOtp('');
-                            setForgotMessage('');
-                          }}
-                          className="px-4 py-2 bg-golden-700 hover:bg-golden-600 text-white rounded-lg font-medium transition-colors"
-                        >
-                          {t('request_new_otp')}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {!forgotMessage && (
-                  <div className="text-center pt-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForgotStep(1);
-                        setForgotMessage('');
-                      }}
-                      className="text-golden-500 hover:text-golden-400 hover:underline text-sm"
-                    >
-                      {t('didnt_receive_otp_resend')}
-                    </button>
-                  </div>
-                )}
+            {loading ? (
+              <p className="text-gray-400 text-sm">Loading staff accounts...</p>
+            ) : staffList.length === 0 ? (
+              <p className="text-gray-400 text-sm">No staff accounts found.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-800 text-gray-400">
+                      <th className="py-2 pr-3">Account</th>
+                      <th className="py-2 pr-3">Role</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-800">
+                    {staffList.map((member) => {
+                      const isSelf = member.id === user?.id;
+                      const lockedSuperuser = member.is_superuser && !user?.is_superuser;
+                      return (
+                        <tr key={member.id}>
+                          <td className="py-3 pr-3">
+                            <p className="font-medium text-white">{member.fullName || member.username}</p>
+                            <p className="text-xs text-gray-400">{member.email}</p>
+                          </td>
+                          <td className="py-3 pr-3">
+                            <span className="text-xs font-medium px-2 py-1 rounded bg-gray-800 text-golden-400">
+                              {member.is_superuser ? 'Super Admin' : member.user_type}
+                            </span>
+                          </td>
+                          <td className="py-3 pr-3">
+                            <span
+                              className={`text-xs font-medium ${
+                                member.is_active ? 'text-green-400' : 'text-red-400'
+                              }`}
+                            >
+                              {member.is_active ? 'Active' : 'Deactivated'}
+                            </span>
+                          </td>
+                          <td className="py-3 text-right space-x-2">
+                            {!lockedSuperuser && (
+                              <>
+                                <button
+                                  onClick={() => setResetTarget(member)}
+                                  className="inline-flex items-center px-2.5 py-1 rounded bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs"
+                                >
+                                  <KeyRound className="h-3.5 w-3.5 mr-1" /> Reset PW
+                                </button>
+                                {!isSelf && (
+                                  <button
+                                    onClick={() => handleToggleActive(member)}
+                                    className={`inline-flex items-center px-2.5 py-1 rounded text-xs font-medium ${
+                                      member.is_active
+                                        ? 'bg-red-900/50 hover:bg-red-800 text-red-200'
+                                        : 'bg-green-900/50 hover:bg-green-800 text-green-200'
+                                    }`}
+                                  >
+                                    {member.is_active ? 'Deactivate' : 'Activate'}
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
+        </div>
+
+        <div className="bg-gray-900 border border-golden-700/70 rounded-xl p-6">
+          <div className="flex items-center space-x-2 mb-4">
+            <AlertTriangle className="h-5 w-5 text-golden-500" />
+            <h2 className="text-lg font-semibold text-white">Pending Fraud & Unblock Appeals ({appeals.length})</h2>
+          </div>
+
+          {appeals.length === 0 ? (
+            <p className="text-gray-400 text-sm">No pending appeals at this time.</p>
+          ) : (
+            <div className="space-y-4">
+              {appeals.map((appeal) => (
+                <div
+                  key={appeal.id}
+                  className="p-4 rounded-lg bg-gray-800/70 border border-gray-700 flex flex-col md:flex-row md:items-center md:justify-between gap-4"
+                >
+                  <div className="space-y-1">
+                    <p className="font-semibold text-white">
+                      {appeal.user_email} <span className="text-xs text-golden-400">({appeal.fraud_type})</span>
+                    </p>
+                    <p className="text-sm text-gray-300">{appeal.appeal_text || appeal.description}</p>
+                    <p className="text-xs text-gray-400">
+                      Risk Score: {appeal.risk_score} | Severity: {appeal.severity}
+                    </p>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <button
+                      onClick={() => handleReviewAppeal(appeal.id, 'approve')}
+                      className="inline-flex items-center px-3 py-1.5 rounded bg-green-600 hover:bg-green-500 text-black text-xs font-semibold"
+                    >
+                      <CheckCircle className="h-4 w-4 mr-1" /> Approve
+                    </button>
+                    <button
+                      onClick={() => handleReviewAppeal(appeal.id, 'reject')}
+                      className="inline-flex items-center px-3 py-1.5 rounded bg-red-600 hover:bg-red-500 text-white text-xs font-semibold"
+                    >
+                      <XCircle className="h-4 w-4 mr-1" /> Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {resetTarget && (
+        <div className="fixed inset-0 bg-black/75 flex items-center justify-center z-50 px-4">
+          <form
+            onSubmit={handleResetStaffPassword}
+            className="bg-gray-900 border border-golden-600 rounded-xl p-6 max-w-md w-full space-y-4"
+          >
+            <h3 className="text-lg font-bold text-golden-500">
+              Reset Password: {resetTarget.username}
+            </h3>
+            <input
+              type="password"
+              required
+              placeholder="New password"
+              value={resetPasswordValue}
+              onChange={(e) => setResetPasswordValue(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white text-sm"
+            />
+            <div className="flex justify-end space-x-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setResetTarget(null);
+                  setResetPasswordValue('');
+                }}
+                className="px-4 py-2 rounded-lg bg-gray-800 text-gray-300 text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-golden-600 hover:bg-golden-500 text-black font-semibold text-sm"
+              >
+                Save Password
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
   );
 };
 
-export default AdminLogin;
+export default Admin;

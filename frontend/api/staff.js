@@ -1,11 +1,15 @@
 import axios from 'axios';
+import { apiUrl, getAuthHeaders } from '../src/utils/api';
 
-const BASE_URL = 'https://golden-bus-backend.onrender.com/core/'; // adjust to your backend core API path
+const authConfig = () => ({
+  headers: getAuthHeaders(),
+  withCredentials: true,
+});
 
 // ----- Schedules -----
 export const getSchedules = async () => {
   try {
-    const res = await axios.get(`${BASE_URL}/schedules/`);
+    const res = await axios.get(apiUrl('/api/staff/schedules/'), authConfig());
     return res.data;
   } catch (err) {
     console.error(err);
@@ -15,7 +19,7 @@ export const getSchedules = async () => {
 
 export const addSchedule = async (scheduleData) => {
   try {
-    const res = await axios.post(`${BASE_URL}/schedules/`, scheduleData);
+    const res = await axios.post(apiUrl('/api/staff/schedules/'), scheduleData, authConfig());
     return res.data;
   } catch (err) {
     console.error(err);
@@ -25,7 +29,7 @@ export const addSchedule = async (scheduleData) => {
 
 export const updateSchedule = async (id, scheduleData) => {
   try {
-    const res = await axios.put(`${BASE_URL}/schedules/${id}/`, scheduleData);
+    const res = await axios.patch(apiUrl(`/api/staff/schedules/${id}/`), scheduleData, authConfig());
     return res.data;
   } catch (err) {
     console.error(err);
@@ -35,7 +39,7 @@ export const updateSchedule = async (id, scheduleData) => {
 
 export const deleteSchedule = async (id) => {
   try {
-    const res = await axios.delete(`${BASE_URL}/schedules/${id}/`);
+    const res = await axios.delete(apiUrl(`/api/staff/schedules/${id}/`), authConfig());
     return res.data;
   } catch (err) {
     console.error(err);
@@ -46,7 +50,7 @@ export const deleteSchedule = async (id) => {
 // ----- Tickets -----
 export const getTickets = async () => {
   try {
-    const res = await axios.get(`${BASE_URL}/tickets/`);
+    const res = await axios.get(apiUrl('/api/staff/tickets/'), authConfig());
     return res.data;
   } catch (err) {
     console.error(err);
@@ -54,20 +58,9 @@ export const getTickets = async () => {
   }
 };
 
-export const cancelTicket = async (id) => {
+export const checkInPassenger = async (ticketId) => {
   try {
-    const res = await axios.post(`${BASE_URL}/tickets/${id}/cancel/`);
-    return res.data;
-  } catch (err) {
-    console.error(err);
-    return { error: 'Failed to cancel ticket' };
-  }
-};
-
-// ----- Check-in -----
-export const checkInPassenger = async (ticketId, seatNumber) => {
-  try {
-    const res = await axios.post(`${BASE_URL}/checkin/`, { ticketId, seatNumber });
+    const res = await axios.post(apiUrl('/api/staff/checkin/'), { ticket_id: ticketId }, authConfig());
     return res.data;
   } catch (err) {
     console.error(err);
@@ -75,10 +68,10 @@ export const checkInPassenger = async (ticketId, seatNumber) => {
   }
 };
 
-// ----- Reporting -----
-export const getReports = async (type = 'daily') => {
+// ----- Overview / Reports -----
+export const getReports = async () => {
   try {
-    const res = await axios.get(`${BASE_URL}/reports/?type=${type}`);
+    const res = await axios.get(apiUrl('/api/staff/overview/'), authConfig());
     return res.data;
   } catch (err) {
     console.error(err);
@@ -86,23 +79,13 @@ export const getReports = async (type = 'daily') => {
   }
 };
 
-// ----- Staff Account (Optional) -----
+// ----- Staff Account -----
 export const getStaffDetails = async () => {
   try {
-    const res = await axios.get(`${BASE_URL}/staff/me/`);
+    const res = await axios.get(apiUrl('/api/auth/me/'), authConfig());
     return res.data;
   } catch (err) {
     console.error(err);
     return { error: 'Failed to fetch staff details' };
-  }
-};
-
-export const updateStaffDetails = async (staffData) => {
-  try {
-    const res = await axios.put(`${BASE_URL}/staff/me/`, staffData);
-    return res.data;
-  } catch (err) {
-    console.error(err);
-    return { error: 'Failed to update staff details' };
   }
 };

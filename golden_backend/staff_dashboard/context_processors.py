@@ -1,7 +1,11 @@
 from core.models import Notification
 
 def notifications_context(request):
-    if request.user.is_authenticated and request.user.user_type == 'staff':
+    if (
+        request.user.is_authenticated
+        and request.user.is_active
+        and (request.user.is_superuser or getattr(request.user, 'user_type', None) in ('staff', 'admin'))
+    ):
         unread_count = Notification.objects.filter(
             user=request.user,
             is_read=False

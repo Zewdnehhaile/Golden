@@ -1,79 +1,132 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
+import { apiUrl, apiFetch, isAdminUser, isStaffUser } from '../utils/api';
 
 const AuthContext = createContext();
 
+const USER_STORAGE_KEY = 'golden-bus-user';
+const TOKEN_STORAGE_KEY = 'golden-bus-token';
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(null); // Add token state
+  const [token, setToken] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    const storedUser = localStorage.getItem('golden-bus-user');
-    const storedToken = localStorage.getItem('golden-bus-token');
+  const clearAuthStorage = useCallback(() => {
+    setUser(null);
+    setToken(null);
+    localStorage.removeItem(USER_STORAGE_KEY);
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem('loginRedirect');
+    localStorage.removeItem('selectedSeats');
+    localStorage.removeItem('bookingProgress');
+    localStorage.removeItem('passengerInfo');
+    sessionStorage.clear();
+  }, []);
 
-    console.log('🔍 AuthContext - Loading user from localStorage:', {
-      storedUser: storedUser,
-      storedToken: storedToken ? 'exists' : 'missing'
+  const refreshUser = useCallback(async (overrideToken = null) => {
+    const activeToken = overrideToken || localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!activeToken) {
+      return null;
+    }
+
+    const res = await fetch(apiUrl('/api/auth/me/'), {
+      method: 'GET',
+      credentials: 'include',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Token ${activeToken}`,
+      },
     });
 
-    if (storedUser && storedToken) {
-      try {
-        const parsedUser = JSON.parse(storedUser);
-        console.log('🔍 AuthContext - Parsed user:', parsedUser);
-        setUser(parsedUser);
-        setToken(storedToken);
-      } catch (error) {
-        console.error('❌ AuthContext - Error parsing user data:', error);
-        console.error('❌ Raw storedUser:', storedUser);
-        logout(); // Clear corrupted data
-      }
+    if (res.status === 401 || res.status === 403) {
+      clearAuthStorage();
+      return null;
     }
-    setIsLoading(false);
-  }, []);
-   
-  // Login function
-  // In your AuthContext.jsx, update the login function:
-  // In AuthContext.jsx, update the login function:
+
+    if (!res.ok) {
+      throw new Error(`Session check failed (${res.status})`);
+    }
+
+    const data = await res.json();
+    if (data?.success && data?.user) {
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+      setUser(data.user);
+      setToken(activeToken);
+      return data.user;
+    }
+    return null;
+  }, [clearAuthStorage]);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const initializeAuth = async () => {
+      const storedUser = localStorage.getItem(USER_STORAGE_KEY);
+      const storedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
+
+      if (!storedToken) {
+        if (storedUser) {
+          localStorage.removeItem(USER_STORAGE_KEY);
+        }
+        if (isMounted) setIsLoading(false);
+        return;
+      }
+
+      if (storedUser) {
+        try {
+          const parsedUser = JSON.parse(storedUser);
+          if (parsedUser && isMounted) {
+            setUser(parsedUser);
+            setToken(storedToken);
+          }
+        } catch {
+          localStorage.removeItem(USER_STORAGE_KEY);
+        }
+      }
+
+      try {
+        await refreshUser(storedToken);
+      } catch (err) {
+        console.warn('Auth verification deferred due to network/server error:', err?.message || err);
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    };
+
+    initializeAuth();
+    return () => {
+      isMounted = false;
+    };
+  }, [refreshUser]);
+
   const login = async (email, password, redirectPath = null) => {
     setIsLoading(true);
     try {
-      const res = await fetch("https://golden-bus-backend.onrender.com/api/customer_login/", {
-        method: "POST",
+      const res = await fetch(apiUrl('/api/customer_login/'), {
+        method: 'POST',
+        credentials: 'include',
         headers: {
-          "Content-Type": "application/json",
-          "Accept": "application/json"
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
         },
         body: JSON.stringify({ email, password }),
       });
 
-      console.log("🔑 AUTH: Login response status:", res.status);
-
       const data = await res.json();
-      console.log("🔑 AUTH: Login response data:", data);
 
-      if (!res.ok) {
+      if (!res.ok || !data.success) {
         setIsLoading(false);
-        return { error: data.message || "Login failed" };
+        return { error: data.message || 'Login failed', status: res.status };
       }
 
-      if (!data.success) {
-        setIsLoading(false);
-        return { error: data.message || "Login failed" };
-      }
-
-      // Allow all user types (customer, staff, admin)
-      console.log("🔑 AUTH: Login successful for user type:", data.user?.user_type);
-
-      // Store user data
-      localStorage.setItem("golden-bus-user", JSON.stringify(data.user));
-      localStorage.setItem("golden-bus-token", data.token);
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+      localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
       setUser(data.user);
       setToken(data.token);
 
-      // Store redirect path for use after login
       if (redirectPath) {
-        localStorage.setItem("loginRedirect", redirectPath);
+        localStorage.setItem('loginRedirect', redirectPath);
       }
 
       setIsLoading(false);
@@ -81,127 +134,128 @@ export const AuthProvider = ({ children }) => {
         success: true,
         user: data.user,
         token: data.token,
-        redirect: redirectPath
+        redirect: redirectPath,
       };
-
     } catch (err) {
-      console.error("🔑 AUTH: Login network error:", err);
       setIsLoading(false);
       return { error: `Network error: ${err.message}` };
     }
   };
 
-  // Registration function
   const register = async (formData) => {
     setIsLoading(true);
     try {
-      const res = await axios.post('https://golden-bus-backend.onrender.com/api/customer_register/', {
-        fullName: formData.fullName,
-        username: formData.username,
-        email: formData.email,
-        password: formData.password,
-        password2: formData.confirmPassword,
-      });
+      const res = await axios.post(
+        apiUrl('/api/customer_register/'),
+        {
+          fullName: formData.fullName,
+          username: formData.username,
+          email: formData.email,
+          password: formData.password,
+          password2: formData.confirmPassword,
+        },
+        { withCredentials: true }
+      );
 
-      // Success
-      setUser(res.data.user);
-      setToken(res.data.token);
-      localStorage.setItem('golden-bus-user', JSON.stringify(res.data.user));
-      localStorage.setItem('golden-bus-token', res.data.token);
       setIsLoading(false);
-      return true;
-
+      if (res.data?.success) {
+        return true;
+      }
+      return res.data || { message: 'Registration failed' };
     } catch (err) {
       setIsLoading(false);
-      console.error('Registration error:', err.response?.data || err.message);
-
       if (err.response?.data) {
-        return err.response.data; // Should be {success: false, message: '...'}
-      } else {
-        return { message: 'Registration failed' };
+        return err.response.data;
       }
+      return { message: 'Registration failed' };
     }
   };
 
-  // Send OTP for password reset
   const sendOTP = async (email) => {
     try {
-      const res = await axios.post('https://golden-bus-backend.onrender.com/api/send-otp/', { email });
+      const res = await axios.post(apiUrl('/api/send_otp/'), { email }, { withCredentials: true });
       return res.data;
     } catch (err) {
-      return err.response?.data || { error: "Failed to send OTP" };
+      return err.response?.data || { error: 'Failed to send OTP' };
     }
   };
 
-  // Reset password using OTP
   const resetPassword = async (email, otp, newPassword) => {
     try {
-      const res = await axios.post('https://golden-bus-backend.onrender.com/api/reset-password/', {
-        email,
-        otp,
-        new_password: newPassword,
-      });
+      const res = await axios.post(
+        apiUrl('/api/reset_password/'),
+        {
+          email,
+          otp,
+          new_password: newPassword,
+        },
+        { withCredentials: true }
+      );
       return res.data;
     } catch (err) {
-      return err.response?.data || { error: "Failed to reset password" };
+      return err.response?.data || { error: 'Failed to reset password' };
     }
   };
-  const logout = () => {
-    console.log('🔄 Starting logout process...');
 
-    // Clear all auth data
-    setUser(null);
-    setToken(null);
-    localStorage.removeItem('golden-bus-user');
-    localStorage.removeItem('golden-bus-token');
-    localStorage.removeItem('loginRedirect');
+  const changePassword = async (currentPassword, newPassword) => {
+    const res = await apiFetch('/api/auth/change-password/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success && data.token) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
+      setToken(data.token);
+    }
+    return { ok: res.ok, ...data };
+  };
 
-    // Clear booking-related data
-    localStorage.removeItem('selectedSeats');
-    localStorage.removeItem('bookingProgress');
-    localStorage.removeItem('passengerInfo');
+  const updateUser = (updatedFields) => {
+    setUser((prev) => {
+      const next = { ...(prev || {}), ...updatedFields };
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
 
-    // Clear all session storage
-    sessionStorage.clear();
-    console.log('✅ Local and session storage cleared');
-
-    // Disable browser back/forward buttons
-    window.history.pushState(null, null, window.location.href);
-    console.log('✅ Browser history state pushed');
-
-    // Block back/forward navigation
-    const blockNavigation = function (event) {
-      window.history.pushState(null, null, window.location.href);
-      console.log('🚫 Blocked back/forward navigation attempt');
-    };
-    window.onpopstate = blockNavigation;
-
-    // Also clear any ongoing booking state in memory
+  const logout = async () => {
+    const activeToken = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (activeToken) {
+      try {
+        await apiFetch('/api/auth/logout/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        });
+      } catch (err) {
+        console.warn('Logout backend notification failed:', err?.message || err);
+      }
+    }
+    clearAuthStorage();
     if (window.bookingState) {
       delete window.bookingState;
     }
-
-    console.log('✅ Logout complete, redirecting to home...');
-
-    // Force redirect to home page after a short delay
-    setTimeout(() => {
-      window.location.href = '/';
-      // Optional: reload to clear React state
-      // window.location.reload();
-    }, 100);
   };
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        token, // Provide token in context
+        token,
         login,
         register,
         logout,
         sendOTP,
         resetPassword,
-        isAuthenticated: !!user && !!token, // Check both user and token
+        changePassword,
+        updateUser,
+        refreshUser,
+        isAuthenticated: !!user && !!token,
+        isAdmin: isAdminUser(user),
+        isStaff: isStaffUser(user),
         isLoading,
       }}
     >

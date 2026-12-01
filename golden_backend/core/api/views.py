@@ -16,12 +16,15 @@ from django.shortcuts import get_object_or_404
 from django.http import JsonResponse, HttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.db.models import Q
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 from rest_framework import status
 from reportlab.pdfgen import canvas
@@ -227,104 +230,118 @@ def customer_register(request):
             'message': 'An error occurred during registration. Please try again.'
         }, status=500)
 
+def _serialize_auth_user(user):
+    """Serialize user profile with role and permission flags."""
+    is_admin = bool(user.is_superuser or getattr(user, 'user_type', None) == 'admin')
+    is_staff_role = bool(is_admin or getattr(user, 'user_type', None) == 'staff' or user.is_staff)
+    full_name = f"{user.first_name} {user.last_name}".strip() or user.username
+    return {
+        'id': user.id,
+        'email': user.email,
+        'first_name': user.first_name,
+        'last_name': user.last_name,
+        'fullName': full_name,
+        'phone': user.phone,
+        'address': user.address,
+        'username': user.username,
+        'user_type': user.user_type,
+        'is_active': user.is_active,
+        'is_staff': user.is_staff,
+        'is_superuser': user.is_superuser,
+        'permissions': {
+            'can_access_staff_dashboard': bool(user.is_active and is_staff_role),
+            'can_access_admin_panel': bool(user.is_active and is_admin),
+            'can_manage_staff': bool(user.is_active and is_admin),
+            'can_manage_superusers': bool(user.is_active and user.is_superuser),
+            'can_review_appeals': bool(user.is_active and is_admin),
+        },
+    }
+
+
+def _is_admin_user(user):
+    return bool(
+        user
+        and user.is_authenticated
+        and user.is_active
+        and (user.is_superuser or getattr(user, 'user_type', None) == 'admin')
+    )
+
+
+def _is_staff_user(user):
+    return bool(
+        user
+        and user.is_authenticated
+        and user.is_active
+        and (
+            user.is_superuser
+            or getattr(user, 'user_type', None) in ('staff', 'admin')
+            or user.is_staff
+        )
+    )
+
+
 @csrf_exempt
 @require_http_methods(["POST"])
 def customer_login(request):
-    """Customer login"""
+    """Authenticate customer, staff, or admin user via email/username and password."""
     try:
-        data = json.loads(request.body)
-        email = data.get('email')
-        password = data.get('password')
-        
-        print(f"🔍 LOGIN ATTEMPT: Email='{email}'")
-        
-        if not email or not password:
+        data = json.loads(request.body or "{}")
+        email = (data.get('email') or '').strip()
+        username_input = (data.get('username') or '').strip()
+        password = data.get('password') or ''
+
+        if (not email and not username_input) or not password:
             return JsonResponse({
                 'success': False,
                 'message': 'Email and password are required'
             }, status=400)
-        
-        # First, try to find the user by email to get their username
-        try:
-            user_by_email = User.objects.get(email=email)
-            username = user_by_email.username
-            print(f"🔍 Found user: {username}, Email: {email}")
-        except User.DoesNotExist:
-            print(f"🔍 No user with email: {email}")
+
+        user_record = None
+        if email:
+            user_record = User.objects.filter(email__iexact=email).order_by('id').first()
+        if user_record is None and username_input:
+            user_record = User.objects.filter(username__iexact=username_input).order_by('id').first()
+
+        if user_record is None:
             return JsonResponse({
                 'success': False,
                 'message': 'Email not found'
             }, status=401)
-        user = authenticate(request, username=username, password=password)
-        print(f"🔍 USER AUTH RESULT: User={user}")
-        if user is not None:
-            login(request, user)
-            from rest_framework.authtoken.models import Token
-            token, created = Token.objects.get_or_create(user=user)
-            return JsonResponse({
-                'success': True,
-                'message': 'Login successful',
-                'token': token.key,
-                'user': {
-                    'id': user.id,
-                    'email': user.email,
-                    'first_name': user.first_name,
-                    'last_name': user.last_name,
-                    'phone': user.phone,
-                    'username': user.username,
-                    'user_type': user.user_type
-                }
-            })
-            print(f"🔍 LOGIN SUCCESSFUL: User authenticated for username '{username}'")
-        else:
-            print(f"🔍 LOGIN FAILED: Authentication failed for username '{username}'")
+
+        if not user_record.check_password(password):
             return JsonResponse({
                 'success': False,
                 'message': 'Invalid password'
             }, status=401)
-        
-        # Now authenticate with username (not email)
-        user = authenticate(request, username=username, password=password)
-        
-        print(f"🔍 USER AUTH RESULT: User={user}")
-        
-        if user is not None:
-            # Check if user is a customer
-        #  if user.user_type != 'customer':  # Use user_type, not is_customer
-               # return JsonResponse({
-                  #  'success': False,
-                  #  'message': 'Not a customer account'
-               # }, status=401)
-            
-            login(request, user)
-            
-            # Get or create token
-            from rest_framework.authtoken.models import Token
-            token, created = Token.objects.get_or_create(user=user)
-            
-            return JsonResponse({
-                'success': True,
-                'message': 'Login successful',
-                'token': token.key,
-                'user': {
-                    'id': user.id,
-                    'email': user.email,
-                    'first_name': user.first_name,
-                    'last_name': user.last_name,
-                    'phone': user.phone,
-                    'username': user.username,
-                    'user_type': user.user_type
-                }
-            })
-        else:
-            print(f"🔍 LOGIN FAILED: Authentication failed for username '{username}'")
+
+        if not user_record.is_active:
             return JsonResponse({
                 'success': False,
-                'message': 'Invalid credentials'
+                'message': 'Account is deactivated. Please contact an administrator.'
+            }, status=403)
+
+        user = authenticate(request, username=user_record.username, password=password)
+        if user is None:
+            return JsonResponse({
+                'success': False,
+                'message': 'Authentication failed'
             }, status=401)
-            
+
+        login(request, user)
+        token, _ = Token.objects.get_or_create(user=user)
+        return JsonResponse({
+            'success': True,
+            'message': 'Login successful',
+            'token': token.key,
+            'user': _serialize_auth_user(user),
+        })
+
+    except json.JSONDecodeError:
+        return JsonResponse({
+            'success': False,
+            'message': 'Invalid JSON payload'
+        }, status=400)
     except Exception as e:
-        print(f"🔍 LOGIN ERROR: {str(e)}")
         return JsonResponse({
             'success': False,
             'message': str(e)
@@ -335,77 +352,64 @@ def customer_login(request):
 def send_otp(request):
     """Send OTP and store it in database"""
     try:
-        data = json.loads(request.body)
-        email = data.get('email')
-        
+        data = json.loads(request.body or "{}")
+        email = (data.get('email') or '').strip()
+
         if not email:
             return JsonResponse({
                 'success': False,
                 'message': 'Email is required'
             }, status=400)
-        
-        try:
-            user = User.objects.get(email=email)
-            print(f"🔧 OTP requested for: {user.email}")
-        except User.DoesNotExist:
-            print(f"🔧 User not found: {email}")
+
+        user = User.objects.filter(email__iexact=email).order_by('id').first()
+        if user is None:
             return JsonResponse({
                 'success': False,
                 'message': 'User not found'
             }, status=404)
-        
+
         # Check daily limit (2 per day)
         today = timezone.now().date()
         if user.otp_last_request_date != today:
-            # Reset counter for new day
             user.otp_attempts_today = 0
             user.otp_last_request_date = today
             user.save()
-        
+
         if user.otp_attempts_today >= 2:
             return JsonResponse({
                 'success': False,
                 'message': 'Maximum OTP requests (2) reached for today. Try again tomorrow.'
             }, status=400)
-        
-        # Generate OTP
+
         otp = ''.join(secrets.choice(string.digits) for _ in range(6))
-        
-        # Store in database
+
         user.otp = otp
         user.otp_created_at = timezone.now()
         user.otp_attempts_today += 1
         user.save()
-        
-        print(f"🔧 OTP for {email}: {otp} (stored in database)")
-        print(f"🔧 Attempt {user.otp_attempts_today}/2 today")
-        
-        # Send email
+
         try:
             send_mail(
                 'GoldenBus - Password Reset OTP',
                 f'Your password reset OTP is: {otp}\nThis code will expire in 5 minutes.',
                 settings.DEFAULT_FROM_EMAIL,
-                [email],
+                [user.email],
                 fail_silently=False,
             )
-            print(f"🔧 Email sent to {email}")
         except Exception as e:
-            print(f"🔧 Email sending failed: {e}")
             return JsonResponse({
                 'success': False,
                 'message': f'Failed to send email: {str(e)}'
             }, status=500)
-        
+
         return JsonResponse({
             'success': True,
             'message': 'OTP sent to your email!',
             'attempts_used': user.otp_attempts_today,
             'attempts_left': 2 - user.otp_attempts_today
         })
-        
+
     except Exception as e:
-        print(f"🔧 Send OTP error: {str(e)}")
         return JsonResponse({
             'success': False,
             'message': str(e)
@@ -416,51 +420,39 @@ def send_otp(request):
 def reset_password(request):
     """Reset password with OTP from database"""
     try:
-        data = json.loads(request.body)
-        email = data.get('email')
-        otp = data.get('otp')
-        new_password = data.get('new_password')
-        
-        print(f"🔧 RESET REQUEST: Email={email}, OTP={otp}")
-        
+        data = json.loads(request.body or "{}")
+        email = (data.get('email') or '').strip()
+        otp = (data.get('otp') or '').strip()
+        new_password = data.get('new_password') or ''
+
         if not email or not otp or not new_password:
             return JsonResponse({
                 'success': False,
                 'message': 'Email, OTP and new password are required'
             }, status=400)
-        
-        try:
-            user = User.objects.get(email=email)
-            print(f"🔧 User found: {user.email}")
-        except User.DoesNotExist:
-            print(f"🔧 User not found: {email}")
+
+        user = User.objects.filter(email__iexact=email).order_by('id').first()
+        if user is None:
             return JsonResponse({
                 'success': False,
                 'message': 'User not found'
             }, status=404)
-        
-        # Check if OTP exists in database
+
         if not user.otp:
-            print(f"🔧 No OTP in database for {email}")
             return JsonResponse({
                 'success': False,
                 'message': 'No OTP requested or OTP expired. Please request a new OTP.'
             }, status=400)
-        
-        # Check OTP
+
         if user.otp != otp:
-            print(f"🔧 OTP mismatch: DB='{user.otp}', Provided='{otp}'")
             return JsonResponse({
                 'success': False,
                 'message': 'Invalid OTP'
             }, status=400)
-        
-        # Check OTP expiry (5 minutes)
+
         if user.otp_created_at:
             expiry_time = user.otp_created_at + timedelta(minutes=5)
             if timezone.now() > expiry_time:
-                print(f"🔧 OTP expired")
-                # Clear expired OTP
                 user.otp = None
                 user.otp_created_at = None
                 user.save()
@@ -468,27 +460,91 @@ def reset_password(request):
                     'success': False,
                     'message': 'OTP has expired. Please request a new one.'
                 }, status=400)
-        
-        # ✅ OTP is valid, reset password
+
+        try:
+            validate_password(new_password, user=user)
+        except ValidationError as exc:
+            return JsonResponse({
+                'success': False,
+                'message': ' '.join(exc.messages)
+            }, status=400)
+
         user.set_password(new_password)
-        # Clear OTP after successful use
         user.otp = None
         user.otp_created_at = None
         user.save()
-        
-        print(f"🔧 Password reset SUCCESSFUL for {user.email}")
-        
+        Token.objects.filter(user=user).delete()
+
         return JsonResponse({
             'success': True,
             'message': 'Password reset successful! You can now login with your new password.'
         })
-        
+
     except Exception as e:
-        print(f"🔧 Reset error: {str(e)}")
         return JsonResponse({
             'success': False,
             'message': f'Server error: {str(e)}'
-        }, status=500)        
+        }, status=500)
+
+
+@csrf_exempt
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def auth_me(request):
+    """Verify current token/session and return authenticated user + permissions."""
+    if not request.user.is_active:
+        return Response({
+            'success': False,
+            'message': 'Account is deactivated'
+        }, status=status.HTTP_403_FORBIDDEN)
+    return Response({
+        'success': True,
+        'user': _serialize_auth_user(request.user),
+    })
+
+
+@csrf_exempt
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def change_password(request):
+    """Change password for authenticated user and rotate auth token."""
+    user = request.user
+    current_password = request.data.get('current_password') or ''
+    new_password = request.data.get('new_password') or ''
+
+    if not current_password or not new_password:
+        return Response({
+            'success': False,
+            'message': 'Current password and new password are required'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    if not user.check_password(current_password):
+        return Response({
+            'success': False,
+            'message': 'Current password is incorrect'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        validate_password(new_password, user=user)
+    except ValidationError as exc:
+        return Response({
+            'success': False,
+            'message': ' '.join(exc.messages)
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    user.set_password(new_password)
+    user.save()
+    update_session_auth_hash(request, user)
+
+    Token.objects.filter(user=user).delete()
+    new_token = Token.objects.create(user=user)
+
+    return Response({
+        'success': True,
+        'message': 'Password updated successfully',
+        'token': new_token.key,
+    })
+
 
 @csrf_exempt
 @api_view(['POST'])
@@ -498,27 +554,29 @@ def update_name(request):
     try:
         user = request.user
         data = request.data
-        
+
+        full_name = (data.get('fullName') or data.get('full_name') or '').strip()
         first_name = data.get('first_name')
         last_name = data.get('last_name')
-        
-        if first_name:
-            user.first_name = first_name
-        if last_name:
-            user.last_name = last_name
-        
+
+        if full_name:
+            parts = full_name.split(' ', 1)
+            user.first_name = parts[0]
+            user.last_name = parts[1] if len(parts) > 1 else ''
+        else:
+            if first_name is not None:
+                user.first_name = str(first_name).strip()
+            if last_name is not None:
+                user.last_name = str(last_name).strip()
+
         user.save()
-        
+
         return Response({
             'success': True,
             'message': 'Name updated successfully',
-            'user': {
-                'first_name': user.first_name,
-                'last_name': user.last_name,
-                'email': user.email
-            }
+            'user': _serialize_auth_user(user)
         })
-        
+
     except Exception as e:
         return Response({
             'success': False,
@@ -1632,10 +1690,15 @@ def get_user_bookings(request):
 
 @csrf_exempt
 @api_view(['POST'])
+@permission_classes([IsAuthenticated])
 def create_merchant_account(request):
-    """Create Stripe Connect account for companies (SIMPLIFIED VERSION)"""
+    """Create Stripe Connect account for companies (ADMIN ONLY)"""
+    if not _is_admin_user(request.user):
+        return Response({
+            'success': False,
+            'message': 'Access denied. Admin permissions required.'
+        }, status=status.HTTP_403_FORBIDDEN)
     try:
-        # For now, just return a placeholder since you might not need this
         return Response({
             'success': True,
             'message': 'Merchant account creation is not implemented yet',
@@ -2306,67 +2369,34 @@ def test_api(request):
     })
 # ==================== SET LANGUAGE API ====================
 @csrf_exempt
-@require_http_methods(["POST", "OPTIONS"])
+@require_http_methods(["POST"])
 def set_language_api(request):
     """API endpoint for React to set language"""
-    # Handle CORS preflight requests
-    if request.method == "OPTIONS":
-        response = HttpResponse()
-        response['Access-Control-Allow-Origin'] = 'http://localhost:5173'
-        response['Access-Control-Allow-Methods'] = 'POST, OPTIONS'
-        response['Access-Control-Allow-Headers'] = 'Content-Type, X-CSRFToken'
-        response['Access-Control-Allow-Credentials'] = 'true'
-        return response
-    
     try:
-        print(f"🔤 LANGUAGE CHANGE REQUEST: Headers={dict(request.headers)}")
-        print(f"🔤 LANGUAGE CHANGE REQUEST: Session key={request.session.session_key}")
-        print(f"🔤 LANGUAGE CHANGE REQUEST: Current language before={request.LANGUAGE_CODE}")
-        
-        # Ensure session exists
         if not request.session.session_key:
             request.session.create()
-            print(f"🔤 LANGUAGE CHANGE: Created new session: {request.session.session_key}")
-        
-        data = json.loads(request.body)
+
+        data = json.loads(request.body or "{}")
         language_code = data.get('language', 'en')
-        
-        print(f"🔤 LANGUAGE CHANGE: Requested language={language_code}")
-        
-        # Validate language code
+
         valid_codes = ['en', 'am']
         if language_code not in valid_codes:
-            return JsonResponse({'success': False, 'error': 'Invalid language code'})
-        
-        # Activate the language for this session
+            return JsonResponse({'success': False, 'error': 'Invalid language code'}, status=400)
+
         from django.utils.translation import activate, get_language
         activate(language_code)
         request.session['django_language'] = language_code
-        
-        # Force session save
         request.session.modified = True
         request.session.save()
-        
-        print(f"🔤 LANGUAGE CHANGE: Session language set to={request.session.get('django_language')}")
-        print(f"🔤 LANGUAGE CHANGE: Current language after={get_language()}")
-        
+
         response = JsonResponse({
             'success': True,
             'message': f'Language changed to {language_code}',
             'current_language': get_language(),
             'session_language': request.session.get('django_language'),
-            'session_key': request.session.session_key
         })
-        
-        # Set CORS headers
-        response['Access-Control-Allow-Origin'] = 'http://localhost:5173'
-        response['Access-Control-Allow-Credentials'] = 'true'
-        
-        # Set cookie for 1 year
+
         response.set_cookie('django_language', language_code, max_age=31536000)
-        response.set_cookie('sessionid', request.session.session_key, max_age=1209600, httponly=True)
-        
-        print(f"🔤 LANGUAGE CHANGE: Response sent with session cookie")
         return response
         
     except json.JSONDecodeError as e:
@@ -3470,28 +3500,20 @@ https://golden-bus-backend.onrender.com/admin/core/fraudattempt/{latest_fraud.id
 @permission_classes([IsAuthenticated])
 def check_user_status(request):
     """
-    Check if user is active/blocked
-    This endpoint is called by frontend to verify user can book
+    Check if user is active/blocked.
+    Enforces deactivation across all user types including staff/admin.
     """
     try:
         user = request.user
-        
-        # Check for FraudAttempt blocking
-        from .models import FraudAttempt
+
         fraud_attempts = FraudAttempt.objects.filter(
             user=user,
             is_blocked=True,
             review_status='confirmed'
         ).order_by('-detected_at').first()
-        
-        # FIX: Staff users can be inactive but still allowed
-        if user.is_staff or user.is_superuser:
-            # Staff users: only block if explicitly flagged by fraud system
-            is_blocked = fraud_attempts and fraud_attempts.is_blocked
-        else:
-            # Regular users: block if inactive OR flagged by fraud system
-            is_blocked = (not user.is_active) or (fraud_attempts and fraud_attempts.is_blocked)
-        
+
+        is_blocked = (not user.is_active) or bool(fraud_attempts and fraud_attempts.is_blocked)
+
         response_data = {
             'success': True,
             'user_id': user.id,
@@ -3503,50 +3525,46 @@ def check_user_status(request):
             'blocked_reason': fraud_attempts.description if fraud_attempts else None,
             'user_type': user.user_type,
             'is_staff': user.is_staff,
+            'is_superuser': user.is_superuser,
         }
-        
-        # If blocked, return 403
+
         if is_blocked:
             return Response(response_data, status=status.HTTP_403_FORBIDDEN)
-        
+
         return Response(response_data)
-        
+
     except Exception as e:
-        print(f"❌ User status check error: {e}")
         return Response({
             'success': False,
             'error': str(e)
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_pending_appeals(request):
     """Get all pending fraud appeals for admin review - ADMIN ONLY"""
     try:
-        # Check if user is staff/admin
-        if not request.user.is_staff and not request.user.is_superuser:
+        if not _is_admin_user(request.user):
             return Response({
                 'success': False,
                 'message': 'Access denied. Admin access required.'
             }, status=status.HTTP_403_FORBIDDEN)
-        
-        # Get all fraud attempts that need review
-        from .models import FraudAttempt
+
         pending_frauds = FraudAttempt.objects.filter(
             requires_review=True,
             review_status='pending'
-        ).order_by('-detected_at')
-        
+        ).select_related('user').order_by('-detected_at')
+
         appeals_list = []
         for fraud in pending_frauds:
-            # Extract appeal text from review_notes
-            appeal_text = 'No appeal text'
-            if fraud.review_notes and 'APPEAL TEXT:' in fraud.review_notes:
+            appeal_text = fraud.appeal_text or 'No appeal text'
+            if (not fraud.appeal_text) and fraud.review_notes and 'APPEAL TEXT:' in fraud.review_notes:
                 try:
                     appeal_text = fraud.review_notes.split('APPEAL TEXT:')[1].split('\n\nPrevious notes:')[0].strip()
-                except:
+                except Exception:
                     appeal_text = fraud.review_notes
-            
+
             appeals_list.append({
                 'id': fraud.id,
                 'user_id': fraud.user.id,
@@ -3557,6 +3575,7 @@ def get_pending_appeals(request):
                 'severity': fraud.severity,
                 'risk_score': fraud.risk_score,
                 'is_blocked': fraud.is_blocked,
+                'appeal_status': fraud.appeal_status,
                 'review_notes': fraud.review_notes,
                 'appeal_text': appeal_text,
                 'user_info': {
@@ -3566,16 +3585,527 @@ def get_pending_appeals(request):
                     'is_active': fraud.user.is_active
                 }
             })
-        
+
         return Response({
             'success': True,
             'pending_appeals_count': pending_frauds.count(),
             'appeals': appeals_list
         })
-        
+
     except Exception as e:
-        print(f"❌ Error getting pending appeals: {e}")
         return Response({
             'success': False,
             'error': str(e)
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def admin_review_appeal(request, fraud_id):
+    """Approve or reject a pending fraud appeal - ADMIN ONLY"""
+    if not _is_admin_user(request.user):
+        return Response({
+            'success': False,
+            'message': 'Access denied. Admin access required.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    fraud = get_object_or_404(FraudAttempt, pk=fraud_id)
+    action = (request.data.get('action') or '').strip().lower()
+    admin_notes = (request.data.get('admin_notes') or '').strip()
+
+    if action not in ('approve', 'reject'):
+        return Response({
+            'success': False,
+            'message': "Action must be 'approve' or 'reject'"
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    if action == 'approve':
+        fraud.user.is_active = True
+        fraud.user.save()
+        fraud.appeal_status = 'approved'
+        fraud.review_status = 'false_positive'
+        fraud.is_blocked = False
+        fraud.requires_review = False
+        fraud.resolved_at = timezone.now()
+    else:
+        fraud.appeal_status = 'rejected'
+        fraud.review_status = 'confirmed'
+        fraud.is_blocked = True
+        fraud.requires_review = False
+
+    fraud.appeal_review_notes = admin_notes or f"Reviewed by {request.user.username}"
+    fraud.reviewed_by = request.user
+    fraud.reviewed_at = timezone.now()
+    fraud.save()
+
+    return Response({
+        'success': True,
+        'message': f'Appeal {action}d successfully',
+        'appeal_id': fraud.id,
+        'appeal_status': fraud.appeal_status,
+    })
+
+
+# ==================== ADMIN STAFF MANAGEMENT API ====================
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def admin_staff_list_create(request):
+    """List or create staff/admin accounts - ADMIN ONLY"""
+    if not _is_admin_user(request.user):
+        return Response({
+            'success': False,
+            'message': 'Access denied. Admin access required.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    if request.method == 'GET':
+        staff_users = User.objects.filter(
+            Q(user_type__in=['staff', 'admin']) | Q(is_staff=True) | Q(is_superuser=True)
+        ).order_by('-is_superuser', 'user_type', 'username')
+        return Response({
+            'success': True,
+            'staff': [_serialize_auth_user(u) for u in staff_users],
+        })
+
+    data = request.data
+    username = (data.get('username') or '').strip()
+    email = (data.get('email') or '').strip()
+    password = data.get('password') or ''
+    first_name = (data.get('first_name') or '').strip()
+    last_name = (data.get('last_name') or '').strip()
+    phone = (data.get('phone') or '').strip()
+    address = (data.get('address') or '').strip()
+    requested_role = (data.get('user_type') or 'staff').strip().lower()
+    requested_superuser = bool(data.get('is_superuser', False))
+
+    if not username or not email or not password:
+        return Response({
+            'success': False,
+            'message': 'Username, email, and password are required'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    if requested_role not in ('staff', 'admin'):
+        return Response({
+            'success': False,
+            'message': "Staff role must be 'staff' or 'admin'"
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    if (requested_role == 'admin' or requested_superuser) and not request.user.is_superuser:
+        return Response({
+            'success': False,
+            'message': 'Only a Super Admin can create Admin or Superuser accounts.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    if User.objects.filter(username__iexact=username).exists():
+        return Response({
+            'success': False,
+            'message': 'Username is already taken'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    if User.objects.filter(email__iexact=email).exists():
+        return Response({
+            'success': False,
+            'message': 'Email is already registered'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    temp_user = User(username=username, email=email, first_name=first_name, last_name=last_name)
+    try:
+        validate_password(password, user=temp_user)
+    except ValidationError as exc:
+        return Response({
+            'success': False,
+            'message': ' '.join(exc.messages)
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    new_staff = User.objects.create_user(
+        username=username,
+        email=email,
+        password=password,
+        first_name=first_name,
+        last_name=last_name,
+        phone=phone,
+        address=address,
+        user_type=requested_role,
+        is_staff=True,
+        is_superuser=(requested_superuser and request.user.is_superuser),
+        is_active=True,
+    )
+
+    return Response({
+        'success': True,
+        'message': f"Staff account '{new_staff.username}' created successfully.",
+        'user': _serialize_auth_user(new_staff),
+    }, status=status.HTTP_201_CREATED)
+
+
+@api_view(['PATCH'])
+@permission_classes([IsAuthenticated])
+def admin_staff_detail(request, user_id):
+    """Activate/deactivate or update role/details for a staff member - ADMIN ONLY"""
+    if not _is_admin_user(request.user):
+        return Response({
+            'success': False,
+            'message': 'Access denied. Admin access required.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    target = get_object_or_404(User, pk=user_id)
+
+    if target.is_superuser and not request.user.is_superuser:
+        return Response({
+            'success': False,
+            'message': 'Only a Super Admin can modify a Superuser account.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    data = request.data
+    if 'is_active' in data:
+        new_active = bool(data.get('is_active'))
+        if target.id == request.user.id and not new_active:
+            return Response({
+                'success': False,
+                'message': 'You cannot deactivate your own account.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        target.is_active = new_active
+
+    if 'user_type' in data:
+        new_role = (data.get('user_type') or '').strip().lower()
+        if new_role not in ('customer', 'staff', 'admin'):
+            return Response({
+                'success': False,
+                'message': 'Invalid user_type'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        if (new_role == 'admin' or target.user_type == 'admin') and not request.user.is_superuser:
+            return Response({
+                'success': False,
+                'message': 'Only a Super Admin can assign or revoke the Admin role.'
+            }, status=status.HTTP_403_FORBIDDEN)
+        if target.id == request.user.id and new_role != target.user_type:
+            return Response({
+                'success': False,
+                'message': 'You cannot change your own role.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        target.user_type = new_role
+        target.is_staff = new_role in ('staff', 'admin')
+
+    for field in ('first_name', 'last_name', 'phone', 'address'):
+        if field in data:
+            setattr(target, field, str(data.get(field) or '').strip())
+
+    target.save()
+
+    if not target.is_active:
+        Token.objects.filter(user=target).delete()
+
+    return Response({
+        'success': True,
+        'message': f"Updated account '{target.username}'.",
+        'user': _serialize_auth_user(target),
+    })
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def admin_staff_reset_password(request, user_id):
+    """Reset password for a staff member - ADMIN ONLY"""
+    if not _is_admin_user(request.user):
+        return Response({
+            'success': False,
+            'message': 'Access denied. Admin access required.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    target = get_object_or_404(User, pk=user_id)
+    if target.is_superuser and not request.user.is_superuser:
+        return Response({
+            'success': False,
+            'message': 'Only a Super Admin can reset a Superuser password.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    new_password = request.data.get('new_password') or ''
+    if not new_password:
+        return Response({
+            'success': False,
+            'message': 'New password is required'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        validate_password(new_password, user=target)
+    except ValidationError as exc:
+        return Response({
+            'success': False,
+            'message': ' '.join(exc.messages)
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    target.set_password(new_password)
+    target.save()
+    Token.objects.filter(user=target).delete()
+
+    return Response({
+        'success': True,
+        'message': f"Password reset successfully for '{target.username}'."
+    })
+
+
+# ==================== STAFF OPERATIONS API ====================
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def staff_overview_api(request):
+    """Staff dashboard summary metrics - STAFF / ADMIN ONLY"""
+    if not _is_staff_user(request.user):
+        return Response({
+            'success': False,
+            'message': 'Access denied. Staff permissions required.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    from core.models import Checkin
+    now = timezone.now()
+    today = now.date()
+
+    return Response({
+        'success': True,
+        'stats': {
+            'total_schedules': Schedule.objects.count(),
+            'published_schedules': Schedule.objects.filter(is_published=True).count(),
+            'upcoming_schedules': Schedule.objects.filter(departure_time__gte=now).count(),
+            'total_tickets': Ticket.objects.count(),
+            'today_tickets': Ticket.objects.filter(booking_date__date=today).count(),
+            'total_checkins': Checkin.objects.count(),
+            'pending_refunds': RefundRequest.objects.filter(status='pending').count(),
+            'unread_notifications': Notification.objects.filter(user=request.user, is_read=False).count(),
+        },
+        'buses': [
+            {'id': b.id, 'plate_number': b.plate_number, 'bus_type': b.bus_type, 'capacity': b.capacity}
+            for b in Bus.objects.all().order_by('plate_number')
+        ],
+        'routes': [
+            {'id': r.id, 'departure': r.departure, 'destination': r.destination, 'distance_km': r.distance_km}
+            for r in Route.objects.all().order_by('departure', 'destination')
+        ],
+    })
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def staff_schedules_api(request):
+    """List or create schedules - STAFF / ADMIN ONLY"""
+    if not _is_staff_user(request.user):
+        return Response({
+            'success': False,
+            'message': 'Access denied. Staff permissions required.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    if request.method == 'GET':
+        schedules = Schedule.objects.select_related('bus', 'route').order_by('-departure_time')[:100]
+        return Response({
+            'success': True,
+            'schedules': [
+                {
+                    'id': s.id,
+                    'bus': s.bus.plate_number,
+                    'bus_type': s.bus.bus_type,
+                    'route': f"{s.route.departure} -> {s.route.destination}",
+                    'departure': s.route.departure,
+                    'destination': s.route.destination,
+                    'departure_time': s.departure_time.isoformat(),
+                    'arrival_time': s.arrival_time.isoformat(),
+                    'price': float(s.price),
+                    'available_seats': s.available_seats,
+                    'is_published': s.is_published,
+                }
+                for s in schedules
+            ],
+        })
+
+    data = request.data
+    bus_id = data.get('bus_id')
+    route_id = data.get('route_id')
+    departure_str = data.get('departure_time')
+    arrival_str = data.get('arrival_time')
+    price = data.get('price')
+    is_published = bool(data.get('is_published', False))
+
+    if not all([bus_id, route_id, departure_str, arrival_str, price is not None]):
+        return Response({
+            'success': False,
+            'message': 'bus_id, route_id, departure_time, arrival_time, and price are required'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    bus = get_object_or_404(Bus, pk=bus_id)
+    route = get_object_or_404(Route, pk=route_id)
+
+    try:
+        dep_dt = datetime.fromisoformat(str(departure_str))
+        arr_dt = datetime.fromisoformat(str(arrival_str))
+        if timezone.is_naive(dep_dt):
+            dep_dt = timezone.make_aware(dep_dt)
+        if timezone.is_naive(arr_dt):
+            arr_dt = timezone.make_aware(arr_dt)
+    except ValueError:
+        return Response({
+            'success': False,
+            'message': 'Invalid ISO datetime format'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    if arr_dt <= dep_dt:
+        return Response({
+            'success': False,
+            'message': 'Arrival time must be after departure time'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    conflicts = Schedule.get_bus_conflicts(bus, dep_dt, arr_dt)
+    if conflicts.exists():
+        return Response({
+            'success': False,
+            'message': f'Bus {bus.plate_number} has a scheduling conflict in this time window'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    schedule = Schedule.objects.create(
+        bus=bus,
+        route=route,
+        departure_time=dep_dt,
+        arrival_time=arr_dt,
+        price=price,
+        available_seats=data.get('available_seats') or bus.capacity,
+        is_published=is_published,
+        published_at=timezone.now() if is_published else None,
+    )
+
+    return Response({
+        'success': True,
+        'message': 'Schedule created successfully',
+        'schedule_id': schedule.id,
+    }, status=status.HTTP_201_CREATED)
+
+
+@api_view(['PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def staff_schedule_detail_api(request, pk):
+    """Publish/unpublish/update or delete schedule - STAFF / ADMIN ONLY"""
+    if not _is_staff_user(request.user):
+        return Response({
+            'success': False,
+            'message': 'Access denied. Staff permissions required.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    schedule = get_object_or_404(Schedule, pk=pk)
+
+    if request.method == 'DELETE':
+        schedule.delete()
+        return Response({'success': True, 'message': 'Schedule deleted'})
+
+    if 'is_published' in request.data:
+        schedule.is_published = bool(request.data.get('is_published'))
+        schedule.published_at = timezone.now() if schedule.is_published else None
+    if 'price' in request.data:
+        schedule.price = request.data.get('price')
+    schedule.save()
+
+    return Response({
+        'success': True,
+        'message': 'Schedule updated',
+        'is_published': schedule.is_published,
+    })
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def staff_tickets_api(request):
+    """List recent tickets for staff check-in & lookup - STAFF / ADMIN ONLY"""
+    if not _is_staff_user(request.user):
+        return Response({
+            'success': False,
+            'message': 'Access denied. Staff permissions required.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    from core.models import Checkin
+    tickets = Ticket.objects.select_related(
+        'customer', 'schedule', 'schedule__route', 'schedule__bus'
+    ).order_by('-booking_date')[:100]
+    checked_in_ids = set(Checkin.objects.filter(ticket__in=tickets).values_list('ticket_id', flat=True))
+
+    return Response({
+        'success': True,
+        'tickets': [
+            {
+                'id': t.id,
+                'booking_reference': f'GB{t.id:06d}',
+                'customer_name': f"{t.customer.first_name} {t.customer.last_name}".strip() or t.customer.username,
+                'customer_email': t.customer.email,
+                'route': f"{t.schedule.route.departure} -> {t.schedule.route.destination}",
+                'bus': t.schedule.bus.plate_number,
+                'departure_time': t.schedule.departure_time.isoformat(),
+                'seat_number': t.seat_number,
+                'status': t.status,
+                'refund_status': t.refund_status,
+                'checked_in': t.id in checked_in_ids,
+            }
+            for t in tickets
+        ],
+    })
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def staff_checkin_api(request):
+    """Check in a passenger ticket - STAFF / ADMIN ONLY"""
+    if not _is_staff_user(request.user):
+        return Response({
+            'success': False,
+            'message': 'Access denied. Staff permissions required.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    from core.models import Checkin
+    ticket_id = request.data.get('ticket_id')
+    if not ticket_id:
+        return Response({
+            'success': False,
+            'message': 'ticket_id is required'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    ticket = get_object_or_404(Ticket, pk=ticket_id)
+    if Checkin.objects.filter(ticket=ticket).exists():
+        return Response({
+            'success': False,
+            'message': f'Ticket #{ticket.id} is already checked in.'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    Checkin.objects.create(ticket=ticket, staff=request.user)
+    ticket.status = 'checked_in'
+    ticket.save()
+
+    return Response({
+        'success': True,
+        'message': f'Ticket #{ticket.id} checked in successfully.',
+    })
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def staff_refunds_api(request):
+    """List refund requests for staff management - STAFF / ADMIN ONLY"""
+    if not _is_staff_user(request.user):
+        return Response({
+            'success': False,
+            'message': 'Access denied. Staff permissions required.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    refunds = RefundRequest.objects.select_related(
+        'ticket', 'ticket__schedule', 'ticket__schedule__route', 'user'
+    ).order_by('-created_at')[:100]
+
+    return Response({
+        'success': True,
+        'refunds': [
+            {
+                'id': r.id,
+                'ticket_id': r.ticket.id,
+                'user_email': r.user.email,
+                'route': f"{r.ticket.schedule.route.departure} -> {r.ticket.schedule.route.destination}",
+                'requested_amount': float(r.requested_amount),
+                'approved_amount': float(r.approved_amount) if r.approved_amount is not None else None,
+                'reason': r.reason,
+                'status': r.status,
+                'created_at': r.created_at.isoformat(),
+            }
+            for r in refunds
+        ],
+    })

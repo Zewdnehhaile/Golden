@@ -3,6 +3,7 @@ import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { MapPin, Calendar, Clock, Users, Filter, ChevronDown, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTranslation } from '../utils/TranslationContext';
+import { apiUrl } from '../utils/api';
 
 // SearchableDropdown component - UPDATED FOR BILINGUAL SUPPORT
 const SearchableDropdown = ({
@@ -487,7 +488,7 @@ const normalizeCityName = (cityName) => {
   try {
     console.log("🔄 Fetching ALL published schedules...");
     // Add show_past=true to get ALL schedules including past ones
-    const response = await fetch("https://golden-bus-backend.onrender.com/api/schedules/?published=true&show_past=true", {
+    const response = await fetch(apiUrl('/api/schedules/?published=true&show_past=true'), {
       method: 'GET',
       headers: {
         'Accept': 'application/json',

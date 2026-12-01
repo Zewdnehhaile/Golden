@@ -7,6 +7,7 @@ from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.contrib import messages
 from django.utils import timezone
 from django.db.models import Count, Sum, Avg, Q
+from django.db.models.functions import TruncMonth
 from django.db import models
 from datetime import datetime, timedelta
 from django import forms
@@ -110,15 +111,18 @@ def make_active(modeladmin, request, queryset):
 make_active.short_description = "Mark selected as active"
 
 def make_inactive(modeladmin, request, queryset):
+    from rest_framework.authtoken.models import Token
+    user_ids = list(queryset.values_list('id', flat=True))
     queryset.update(is_active=False)
+    Token.objects.filter(user_id__in=user_ids).delete()
     messages.success(request, f"Successfully deactivated {queryset.count()} items")
 make_inactive.short_description = "Mark selected as inactive"
 
 # ========== CUSTOM USER ADMIN ==========
 @admin.register(User)
 class CustomUserAdmin(UserAdmin):
-    list_display = ['username', 'email', 'user_type', 'phone', 'is_active', 'date_joined', 'ticket_count']
-    list_filter = ['user_type', 'is_active', 'is_staff', 'date_joined']
+    list_display = ['username', 'email', 'user_type', 'phone', 'is_active', 'is_staff', 'is_superuser', 'date_joined', 'ticket_count']
+    list_filter = ['user_type', 'is_active', 'is_staff', 'is_superuser', 'date_joined']
     search_fields = ['username', 'email', 'phone', 'first_name', 'last_name']
     list_per_page = 50
     ordering = ['-date_joined']
@@ -129,6 +133,42 @@ class CustomUserAdmin(UserAdmin):
             'fields': ('user_type', 'phone', 'address')
         }),
     )
+    add_fieldsets = UserAdmin.add_fieldsets + (
+        ('Role & Contact Details', {
+            'fields': ('email', 'first_name', 'last_name', 'user_type', 'phone', 'address', 'is_staff', 'is_active')
+        }),
+    )
+
+    def get_readonly_fields(self, request, obj=None):
+        readonly = list(super().get_readonly_fields(request, obj))
+        if not request.user.is_superuser:
+            readonly.extend(['is_superuser', 'user_permissions'])
+        return readonly
+
+    def has_change_permission(self, request, obj=None):
+        if obj is not None and obj.is_superuser and not request.user.is_superuser:
+            return False
+        return super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and obj.is_superuser and not request.user.is_superuser:
+            return False
+        return super().has_delete_permission(request, obj)
+
+    def save_model(self, request, obj, form, change):
+        # Ensure staff/admin accounts have is_staff enabled unless explicitly non-staff
+        if obj.user_type in ('staff', 'admin') and not obj.is_staff:
+            obj.is_staff = True
+        if not request.user.is_superuser:
+            # Non-superusers cannot grant superuser or admin role
+            if obj.is_superuser:
+                obj.is_superuser = False
+            if obj.user_type == 'admin' and (not change or form.initial.get('user_type') != 'admin'):
+                obj.user_type = 'staff'
+        super().save_model(request, obj, form, change)
+        if not obj.is_active:
+            from rest_framework.authtoken.models import Token
+            Token.objects.filter(user=obj).delete()
     
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(ticket_count=Count('ticket'))
@@ -1100,13 +1140,20 @@ class GoldenBusAdminSite(admin.AdminSite):
         recent_tickets = Ticket.objects.select_related('customer', 'schedule').order_by('-booking_date')[:10]
         recent_payments = Payment.objects.select_related('ticket').order_by('-payment_date')[:10]
         
-        # Revenue by month (last 6 months)
+        # Revenue by month (last 6 months) - database agnostic
         six_months_ago = timezone.now() - timedelta(days=180)
-        monthly_revenue = Payment.objects.filter(
+        raw_monthly = Payment.objects.filter(
             payment_date__gte=six_months_ago
-        ).extra({
-            'month': "strftime('%%Y-%%m', payment_date)"
-        }).values('month').annotate(total=Sum('amount')).order_by('month')
+        ).annotate(
+            month_dt=TruncMonth('payment_date')
+        ).values('month_dt').annotate(total=Sum('amount')).order_by('month_dt')
+        monthly_revenue = [
+            {
+                'month': row['month_dt'].strftime('%Y-%m') if row['month_dt'] else '',
+                'total': row['total'],
+            }
+            for row in raw_monthly
+        ]
         
         context = {
             'total_revenue': total_revenue,
@@ -1158,13 +1205,21 @@ class GoldenBusAdminSite(admin.AdminSite):
             count=Count('id')
         ).order_by('-total')
         
-        # Monthly breakdown
-        monthly_revenue = payments.extra({
-            'month': "strftime('%%Y-%%m', payment_date)"
-        }).values('month').annotate(
+        # Monthly breakdown - database agnostic
+        raw_monthly_report = payments.annotate(
+            month_dt=TruncMonth('payment_date')
+        ).values('month_dt').annotate(
             total=Sum('amount'),
             count=Count('id')
-        ).order_by('month')
+        ).order_by('month_dt')
+        monthly_revenue = [
+            {
+                'month': row['month_dt'].strftime('%Y-%m') if row['month_dt'] else '',
+                'total': row['total'],
+                'count': row['count'],
+            }
+            for row in raw_monthly_report
+        ]
         
         context = {
             'total_revenue': total_revenue,
